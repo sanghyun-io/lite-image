@@ -1,58 +1,15 @@
-// 모듈 Worker: 디코드 -> 리사이즈 -> 알파 합성 -> 인코드(-> 목표 용량 탐색).
+// 모듈 Worker: 디코드 -> 편집 -> 리사이즈 -> 알파 합성 -> 인코드(-> 목표 용량 탐색).
 // 메인 -> Worker: { type:'job', jobId, source, settings, forceCanvas } | { type:'warmup', format }
 // Worker -> 메인: progress / decoded / done / error  (모두 jobId 포함)
-import { FORMATS, CodedError, loadEncoder, loadDecoder, loadResizer } from './codecs.js';
+import { FORMATS, CodedError, loadEncoder, loadResizer } from './codecs.js';
+import { decode } from './decode.js';
+import { applyEdits } from './edit-ops.js';
 import { calcSize } from './resize-calc.js';
 import { searchQuality } from './target-size.js';
 import { canvasEncode } from './fallback.js';
 
 function post(msg, transfer) {
   self.postMessage(msg, transfer || []);
-}
-
-function sniffKind(file) {
-  const t = (file.type || '').toLowerCase();
-  if (t.includes('avif')) return 'avif';
-  if (t.includes('webp')) return 'webp';
-  if (t.includes('jpeg') || t.includes('jpg')) return 'jpeg';
-  const n = (file.name || '').toLowerCase();
-  if (n.endsWith('.avif')) return 'avif';
-  if (n.endsWith('.webp')) return 'webp';
-  if (/\.jpe?g$/.test(n)) return 'jpeg';
-  return null;
-}
-
-async function decode(file) {
-  if (typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') {
-    throw new CodedError('NO_OFFSCREEN', '이 브라우저는 백그라운드 이미지 처리를 지원하지 않습니다');
-  }
-  try {
-    const bmp = await createImageBitmap(file, {
-      imageOrientation: 'from-image',
-      premultiplyAlpha: 'none',
-      colorSpaceConversion: 'default',
-    });
-    try {
-      const c = new OffscreenCanvas(bmp.width, bmp.height);
-      const ctx = c.getContext('2d', { willReadFrequently: true });
-      ctx.drawImage(bmp, 0, 0);
-      return ctx.getImageData(0, 0, bmp.width, bmp.height);
-    } finally {
-      bmp.close();
-    }
-  } catch (err) {
-    if (err instanceof RangeError) throw err;
-    const kind = sniffKind(file);
-    if (kind) {
-      try {
-        const dec = await loadDecoder(kind);
-        if (dec) return await dec(await file.arrayBuffer());
-      } catch (_) {
-        /* 아래 오류로 처리 */
-      }
-    }
-    throw new CodedError('DECODE_FAILED', '이 브라우저에서 읽을 수 없는 형식입니다');
-  }
 }
 
 async function resizeImage(img, width, height) {
@@ -69,6 +26,26 @@ async function resizeImage(img, width, height) {
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(src, 0, 0, width, height);
     return ctx.getImageData(0, 0, width, height);
+  }
+}
+
+// 편집 직후(리사이즈·압축 전) 이미지를 긴 변 1024px 이하 PNG 로 만든다(비교 뷰·썸네일용).
+async function makeEditedPreview(img) {
+  try {
+    const full = new OffscreenCanvas(img.width, img.height);
+    full.getContext('2d').putImageData(new ImageData(img.data, img.width, img.height), 0, 0);
+    const k = Math.min(1, 1024 / Math.max(img.width, img.height));
+    let c = full;
+    if (k < 1) {
+      c = new OffscreenCanvas(Math.max(1, Math.round(img.width * k)), Math.max(1, Math.round(img.height * k)));
+      const ctx = c.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(full, 0, 0, c.width, c.height);
+    }
+    const blob = await c.convertToBlob({ type: 'image/png' });
+    return { buffer: await blob.arrayBuffer(), width: c.width, height: c.height };
+  } catch (_) {
+    return null; // 미리보기 실패는 변환을 막지 않는다
   }
 }
 
@@ -103,6 +80,21 @@ async function runJob(msg) {
   stage('decode');
   let img = await decode(source);
   post({ type: 'decoded', jobId, width: img.width, height: img.height });
+
+  let edited = null;
+  if (s.edits) {
+    stage('edit');
+    try {
+      const out = applyEdits(img, s.edits, { inPlace: true });
+      img = new ImageData(out.data, out.width, out.height);
+    } catch (err) {
+      if (err instanceof RangeError || /memory|allocation/i.test((err && err.message) || '')) {
+        throw new CodedError('OUT_OF_MEMORY', '편집을 적용하기에 이미지가 너무 큽니다. 자르기로 영역을 줄여 보세요');
+      }
+      throw err;
+    }
+    edited = await makeEditedPreview(img);
+  }
 
   const size = calcSize(img.width, img.height, s.resize);
   if (size.scale < 1) {
@@ -162,8 +154,9 @@ async function runJob(msg) {
       quality: result.quality,
       encoder: useCanvas ? 'canvas' : 'wasm',
       note: result.note,
+      edited,
     },
-    [result.buffer],
+    edited ? [result.buffer, edited.buffer] : [result.buffer],
   );
 }
 
@@ -183,7 +176,7 @@ self.onmessage = async (e) => {
   } catch (err) {
     let code = err && err.code;
     let message = err && err.message;
-    if (!code || !['DECODE_FAILED', 'CODEC_LOAD_FAILED', 'NO_OFFSCREEN'].includes(code)) {
+    if (!code || !['DECODE_FAILED', 'CODEC_LOAD_FAILED', 'NO_OFFSCREEN', 'OUT_OF_MEMORY'].includes(code)) {
       if (err instanceof RangeError || /memory|allocation/i.test(message || '')) {
         code = 'OUT_OF_MEMORY';
         message = '이미지가 너무 커서 변환하지 못했습니다. 리사이즈를 써 보세요';

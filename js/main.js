@@ -4,22 +4,37 @@ import { initSettingsUI } from './ui-settings.js';
 import { initListUI } from './ui-list.js';
 import { initCompareUI } from './ui-compare.js';
 import { bindInput, isImageFile } from './input.js';
-import { pump, reprocessAll, retry, cancelItem, cancelCurrent, revokeResult, warmup } from './queue.js';
+import { pump, reprocessAll, retry, cancelItem, cancelCurrent, revokeResult, warmup, setEdits } from './queue.js';
+import { initEditor } from './ui-editor.js';
 import { createZip } from './zip.js';
 import { withExt, uniqueName, timestamp } from './format.js';
 
 const $ = (id) => document.getElementById(id);
 let nextId = 1;
 
-function toast(msg) {
+// action: { label, fn } 이면 토스트에 버튼 1개를 둔다.
+function toast(msg, action) {
   const t = $('toast');
   t.textContent = msg;
+  t.classList.toggle('has-action', !!action);
+  if (action) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'toast-btn';
+    b.textContent = action.label;
+    b.addEventListener('click', () => {
+      t.classList.remove('show');
+      action.fn();
+    });
+    t.append(' ', b);
+  }
   t.classList.add('show');
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => t.classList.remove('show'), 5000);
 }
 
 function addFiles(files) {
+  if (editor.isOpen()) return; // 편집기가 열려 있는 동안 붙여넣기·드롭은 무시
   const skipped = [];
   let added = 0;
   for (const file of files) {
@@ -41,6 +56,10 @@ function addFiles(files) {
       result: null,
       error: null,
       settingsKey: null,
+      edits: null,
+      editsKey: '',
+      resultEditsKey: '',
+      editedUrl: null,
     });
     added++;
   }
@@ -54,6 +73,7 @@ function addFiles(files) {
 }
 
 function removeItem(id) {
+  if (editor.isOpen() && editor.itemId() === id) editor.close(false, '편집하던 이미지가 목록에서 사라져 편집을 닫았습니다');
   const i = state.items.findIndex((x) => x.id === id);
   if (i < 0) return;
   cancelItem(id);
@@ -67,6 +87,7 @@ function removeItem(id) {
 }
 
 function clearAll() {
+  if (editor.isOpen()) editor.close(false, '편집하던 이미지가 목록에서 사라져 편집을 닫았습니다');
   cancelCurrent();
   for (const item of state.items) {
     URL.revokeObjectURL(item.srcUrl);
@@ -125,6 +146,25 @@ $('theme-btn').addEventListener('click', () => {
   renderTheme();
 });
 
+function openEdit(id, opener) {
+  const item = getItem(id);
+  if (item) editor.open(item, opener);
+}
+function resetEdits(id) {
+  const item = getItem(id);
+  if (!item || !item.edits) return;
+  const prev = item.edits;
+  setEdits(id, null);
+  toast('편집을 초기화했습니다', {
+    label: '되돌리기',
+    fn: () => {
+      if (getItem(id)) setEdits(id, prev);
+    },
+  });
+}
+
+const editor = initEditor({ onApply: setEdits, toast });
+
 load();
 renderTheme();
 lastFormat = state.settings.format;
@@ -139,8 +179,10 @@ initListUI({
   onRetry: retry,
   onZip: downloadZip,
   onClear: clearAll,
+  onEdit: openEdit,
+  onResetEdits: resetEdits,
 });
-initCompareUI();
+initCompareUI({ onEdit: openEdit });
 bindInput({
   fileInput: $('file-input'),
   pickButtons: [$('pick-btn')],

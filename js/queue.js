@@ -1,5 +1,6 @@
 // 작업 큐: Worker 1개를 만들고 항목을 하나씩 보낸다. 취소는 Worker terminate.
-import { state, emit, getItem, normalizedSettings, settingsKey } from './state.js';
+import { state, emit, getItem, normalizedSettings, itemKey } from './state.js';
+import { canonicalEdits, editsKey } from './edit-geom.js';
 
 const IDLE_MS = 10000;
 
@@ -34,7 +35,13 @@ function armIdle() {
   }, IDLE_MS);
 }
 
+export function revokeEdited(item) {
+  if (item.editedUrl) URL.revokeObjectURL(item.editedUrl);
+  item.editedUrl = null;
+}
+
 export function revokeResult(item) {
+  revokeEdited(item);
   if (item.result) URL.revokeObjectURL(item.result.url);
   item.result = null;
 }
@@ -104,6 +111,11 @@ function onWorkerMessage(msg) {
       item.stage = null;
       item.error = null;
       item.settingsKey = job.key;
+      item.resultEditsKey = job.editsKey;
+      revokeEdited(item);
+      if (msg.edited) {
+        item.editedUrl = URL.createObjectURL(new Blob([msg.edited.buffer], { type: 'image/png' }));
+      }
       emit('items');
       pump();
       break;
@@ -115,8 +127,7 @@ function onWorkerMessage(msg) {
 }
 
 function nextItem() {
-  const key = settingsKey();
-  const want = (i) => i.status === 'queued' || (i.status === 'done' && i.settingsKey !== key);
+  const want = (i) => i.status === 'queued' || (i.status === 'done' && i.settingsKey !== itemKey(i));
   const sel = getItem(state.selectedId);
   if (sel && want(sel)) return sel;
   return state.items.find(want);
@@ -130,10 +141,10 @@ export function pump() {
     return;
   }
   clearTimeout(idleTimer);
-  const settings = normalizedSettings();
-  const key = settingsKey();
+  const settings = { ...normalizedSettings(), edits: item.edits };
+  const key = itemKey(item);
   const jobId = ++jobCounter;
-  current = { jobId, itemId: item.id, key, format: settings.format };
+  current = { jobId, itemId: item.id, key, editsKey: item.editsKey, format: settings.format };
   item.status = 'working';
   item.stage = 'decode';
   item.error = null;
@@ -153,10 +164,10 @@ export function pump() {
 
 // 설정이 바뀌었을 때: 다른 설정으로 돌던 작업을 취소하고 모든 항목을 다시 처리 대상으로 만든다.
 export function reprocessAll() {
-  const key = settingsKey();
-  if (current && current.key !== key) cancelCurrent();
+  const cur = current && getItem(current.itemId);
+  if (current && (!cur || current.key !== itemKey(cur))) cancelCurrent();
   for (const i of state.items) {
-    if (i.status === 'error' || (i.status === 'done' && i.settingsKey !== key)) {
+    if (i.status === 'error' || (i.status === 'done' && i.settingsKey !== itemKey(i))) {
       i.status = 'queued';
       i.stage = null;
     }
@@ -205,4 +216,24 @@ export function warmup(format) {
 
 export function usedCanvas(format) {
   return canvasFormats.has(format);
+}
+
+// 편집 적용·초기화. 키가 달라지면 그 항목만 다시 처리한다.
+export function setEdits(id, edits) {
+  const item = getItem(id);
+  if (!item) return;
+  const next = canonicalEdits(edits);
+  const nextKey = editsKey(next);
+  if (nextKey === item.editsKey) return;
+  item.edits = next;
+  item.editsKey = nextKey;
+  revokeEdited(item); // 이전 편집본 미리보기는 더 이상 맞지 않는다
+  if (current && current.itemId === id) cancelCurrent();
+  item.status = 'queued';
+  item.stage = null;
+  item.error = null;
+  state.selectedId = id;
+  emit('items');
+  emit('selection');
+  pump();
 }

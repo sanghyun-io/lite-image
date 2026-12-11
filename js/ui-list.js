@@ -1,5 +1,5 @@
 // 이미지 목록, 합계, 받기/삭제 버튼. 행은 id 로 재사용해 썸네일이 깜빡이지 않게 한다.
-import { state, subscribe, settingsKey } from './state.js';
+import { state, subscribe, itemKey } from './state.js';
 import { formatBytes, formatDelta, withExt } from './format.js';
 import { FORMATS } from './codecs.js';
 
@@ -11,9 +11,10 @@ const STAGE_TEXT = {
   resize: '크기 줄이는 중',
   encode: '인코딩 중',
   search: '목표 용량 맞추는 중',
+  edit: '편집 적용 중',
 };
 
-export function initListUI({ onSelect, onRemove, onRetry, onZip, onClear }) {
+export function initListUI({ onSelect, onRemove, onRetry, onZip, onClear, onEdit, onResetEdits }) {
   $('zip-btn').addEventListener('click', onZip);
   $('clear-btn').addEventListener('click', onClear);
   const list = $('list');
@@ -24,10 +25,20 @@ export function initListUI({ onSelect, onRemove, onRetry, onZip, onClear }) {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'remove') onRemove(id);
     else if (act === 'retry') onRetry(id);
+    else if (act === 'edit') onEdit(id, e.target.closest('[data-act]'));
+    else if (act === 'reset-edit') onResetEdits(id);
     else if (act === 'download') e.stopPropagation();
     else onSelect(id);
   });
   list.addEventListener('keydown', (e) => {
+    if ((e.key === 'e' || e.key === 'E') && !e.ctrlKey && !e.metaKey && !e.altKey && e.target.classList.contains('row')) {
+      const btn = e.target.querySelector('[data-act=edit]');
+      if (btn && !btn.disabled) {
+        e.preventDefault();
+        onEdit(Number(e.target.dataset.id), btn);
+      }
+      return;
+    }
     if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('row')) {
       e.preventDefault();
       onSelect(Number(e.target.dataset.id));
@@ -47,17 +58,19 @@ function makeRow(item) {
   li.innerHTML = `
     <img class="thumb" alt="" loading="lazy">
     <div class="info">
-      <div class="name"></div>
+      <div class="name"><span class="name-text"></span> <span class="badge edited" hidden>편집됨</span></div>
       <div class="meta"></div>
       <div class="status"></div>
     </div>
     <div class="row-actions">
       <a class="btn small" data-act="download" hidden>받기</a>
+      <button class="btn small" type="button" data-act="edit">편집</button>
+      <button class="btn small ghost" type="button" data-act="reset-edit" hidden>편집 초기화</button>
       <button class="btn small" type="button" data-act="retry" hidden>다시 시도</button>
       <button class="btn small ghost" type="button" data-act="remove" aria-label="삭제">삭제</button>
     </div>`;
   li.querySelector('.thumb').src = item.srcUrl;
-  li.querySelector('.name').textContent = item.name;
+  li.querySelector('.name-text').textContent = item.name;
   li.querySelector('.name').title = item.name;
   return li;
 }
@@ -66,7 +79,8 @@ function dim(w, h) {
   return w && h ? `${w}×${h}` : '';
 }
 
-function updateRow(li, item, key) {
+function updateRow(li, item) {
+  const key = itemKey(item);
   li.classList.toggle('selected', item.id === state.selectedId);
   li.dataset.status = item.status;
   const meta = li.querySelector('.meta');
@@ -74,6 +88,18 @@ function updateRow(li, item, key) {
   const dl = li.querySelector('[data-act=download]');
   const retry = li.querySelector('[data-act=retry]');
   const r = item.result;
+  const thumb = li.querySelector('.thumb');
+  const wantSrc = item.editedUrl || item.srcUrl;
+  if (thumb.dataset.src !== wantSrc) {
+    thumb.dataset.src = wantSrc;
+    thumb.src = wantSrc;
+  }
+  li.querySelector('.badge.edited').hidden = !item.edits;
+  li.querySelector('[data-act=reset-edit]').hidden = !item.edits;
+  const editBtn = li.querySelector('[data-act=edit]');
+  const undecodable = item.status === 'error' && item.error?.code === 'DECODE_FAILED';
+  editBtn.disabled = undecodable;
+  editBtn.title = undecodable ? item.error.message : '';
 
   let metaHtml = `${formatBytes(item.srcSize)} ${dim(item.srcWidth, item.srcHeight)}`.trim();
   let statusText = '';
@@ -102,7 +128,7 @@ function updateRow(li, item, key) {
   }
 
   if (item.status === 'queued') {
-    statusText = r ? '새 설정으로 다시 처리 대기 중' : '대기 중';
+    statusText = r ? (item.resultEditsKey !== item.editsKey ? '편집 내용으로 다시 처리 대기 중' : '새 설정으로 다시 처리 대기 중') : '대기 중';
   } else if (item.status === 'working') {
     statusText = STAGE_TEXT[item.stage] || '처리 중';
     if (item.stage === 'search' && item.attempt) statusText += ` (${item.attempt}번째, 품질 ${item.tryQuality})`;
@@ -110,7 +136,7 @@ function updateRow(li, item, key) {
     statusText = item.error?.message || '변환하지 못했습니다';
     warn = true;
   } else if (item.status === 'done' && item.settingsKey !== key) {
-    statusText = '새 설정으로 다시 처리 대기 중';
+    statusText = item.resultEditsKey !== item.editsKey ? '편집 내용으로 다시 처리 대기 중' : '새 설정으로 다시 처리 대기 중';
   }
 
   retry.hidden = item.status !== 'error';
@@ -120,7 +146,6 @@ function updateRow(li, item, key) {
 }
 
 export function render() {
-  const key = settingsKey();
   const list = $('list');
   const ids = new Set(state.items.map((i) => i.id));
   for (const [id, li] of rows) {
@@ -137,7 +162,7 @@ export function render() {
       rows.set(item.id, li);
     }
     if (li.parentNode !== list || li.previousElementSibling !== prev) list.insertBefore(li, prev ? prev.nextSibling : list.firstChild);
-    updateRow(li, item, key);
+    updateRow(li, item);
     prev = li;
   }
 

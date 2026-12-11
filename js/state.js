@@ -120,6 +120,11 @@ export function settingsKey(s = state.settings) {
   return JSON.stringify(n);
 }
 
+// 항목별 재처리 판단 키: 공통 설정 + 그 항목의 편집값. 편집이 없으면 settingsKey() + '|'.
+export function itemKey(item) {
+  return settingsKey() + '|' + (item.editsKey || '');
+}
+
 export function applyTheme() {
   const el = document.documentElement;
   if (state.theme === 'auto') el.removeAttribute('data-theme');

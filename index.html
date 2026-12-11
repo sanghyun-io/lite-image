@@ -119,7 +119,10 @@
     </div>
 
     <section class="col-right panel" aria-labelledby="cmp-h">
-      <h2 id="cmp-h">원본과 결과 비교</h2>
+      <div class="cmp-head">
+        <h2 id="cmp-h">원본과 결과 비교</h2>
+        <button id="cmp-edit" class="btn small" type="button" hidden>이 이미지 편집</button>
+      </div>
       <div id="compare" class="compare-wrap">
         <p class="empty">이미지를 선택하면 여기에 원본과 결과가 나란히 나옵니다.</p>
       </div>
@@ -127,6 +130,9 @@
   </main>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- 편집기: js/ui-editor.js 가 내용을 채운다. 스크립트가 없으면 숨겨진 채로 둔다. -->
+  <dialog id="editor" class="editor" aria-label="사진 편집"></dialog>
 
   <footer class="foot">
     <a href="./NOTICE">오픈소스 고지</a> ·

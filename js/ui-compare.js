@@ -7,7 +7,11 @@ const wrap = () => document.getElementById('compare');
 let shownKey = '';
 let split = 50;
 
-export function initCompareUI() {
+export function initCompareUI({ onEdit } = {}) {
+  const btn = document.getElementById('cmp-edit');
+  btn.addEventListener('click', () => {
+    if (state.selectedId !== null) onEdit?.(state.selectedId, btn);
+  });
   subscribe((kind) => {
     if (kind === 'items' || kind === 'selection') render();
   });
@@ -17,6 +21,13 @@ export function initCompareUI() {
 function render() {
   const el = wrap();
   const item = getItem(state.selectedId);
+  const editBtn = document.getElementById('cmp-edit');
+  editBtn.hidden = !item;
+  if (item) {
+    const bad = item.status === 'error' && item.error?.code === 'DECODE_FAILED';
+    editBtn.disabled = bad;
+    editBtn.title = bad ? item.error.message : '';
+  }
   if (!item) {
     if (shownKey !== 'none') {
       el.innerHTML = '<p class="empty">이미지를 선택하면 여기에 원본과 결과가 나란히 나옵니다.</p>';
@@ -25,20 +36,22 @@ function render() {
     return;
   }
   const r = item.result;
-  const key = `${item.id}|${item.srcWidth}x${item.srcHeight}|${r ? r.url : ''}`;
+  const stale = !!r && item.resultEditsKey !== item.editsKey; // 편집 내용이 아직 결과에 반영되지 않음
+  const key = `${item.id}|${item.srcWidth}x${item.srcHeight}|${r ? r.url : ''}|${stale}|${item.editedUrl || ''}`;
   if (key === shownKey) return;
   shownKey = key;
 
-  if (!r) {
+  if (!r || stale) {
     el.innerHTML = '';
     const p = document.createElement('p');
     p.className = 'empty';
-    p.textContent = item.status === 'error' ? '변환하지 못했습니다. 목록에서 사유를 확인하세요.' : '변환 중입니다…';
+    p.textContent = item.status === 'error' ? '변환하지 못했습니다. 목록에서 사유를 확인하세요.' : stale ? '편집 내용을 적용하는 중입니다…' : '변환 중입니다…';
     el.append(p);
     return;
   }
 
-  const ratio = (item.srcWidth || r.width) / (item.srcHeight || r.height);
+  const edited = !!(item.edits && item.editedUrl);
+  const ratio = edited ? r.width / r.height : (item.srcWidth || r.width) / (item.srcHeight || r.height);
   el.innerHTML = `
     <div class="cmp" style="--ratio:${ratio}; --split:${split}%">
       <img class="cmp-a" alt="원본" draggable="false">
@@ -49,9 +62,9 @@ function render() {
     </div>
     <input class="cmp-range" type="range" min="0" max="100" step="1" aria-label="원본과 결과 비교 위치">`;
   const box = el.querySelector('.cmp');
-  el.querySelector('.cmp-a').src = item.srcUrl;
+  el.querySelector('.cmp-a').src = edited ? item.editedUrl : item.srcUrl;
   el.querySelector('.cmp-b').src = r.url;
-  el.querySelector('.tag-a').textContent = `원본 ${formatBytes(item.srcSize)}`;
+  el.querySelector('.tag-a').textContent = edited ? '편집본(압축 전)' : `원본 ${formatBytes(item.srcSize)}`;
   el.querySelector('.tag-b').textContent = `${Object.values(FORMATS).find((f) => f.mime === r.mime)?.label || r.ext} ${formatBytes(r.size)}`;
   const range = el.querySelector('.cmp-range');
   range.value = split;

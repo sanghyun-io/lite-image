@@ -1,0 +1,23 @@
+﻿<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>qa · 검증 이미지 생성</title>
+<style>body{font:14px system-ui;margin:16px}a{display:inline-block;margin:4px 8px 4px 0}</style></head>
+<body>
+<h1>검증 이미지 생성(개발용)</h1>
+<p>링크를 눌러 받은 파일을 lite-image 에 넣어 15.12절 항목을 확인합니다.</p>
+<div id="out"></div>
+<script type="module">
+const out = document.getElementById('out');
+function cv(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; }
+async function add(name, c, type = 'image/png', q) {
+  const blob = await new Promise((r) => c.toBlob(r, type, q));
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.textContent = `${name} (${c.width}×${c.height})`;
+  out.append(a, document.createElement('br'));
+}
+{ const [c, x] = cv(400, 300); x.fillStyle = '#f00'; x.fillRect(0,0,200,150); x.fillStyle = '#0f0'; x.fillRect(200,0,200,150); x.fillStyle = '#00f'; x.fillRect(0,150,200,150); x.fillStyle = '#fff'; x.fillRect(200,150,200,150); await add('quad-400x300.png', c); }
+for (const [n, v] of [['gray128-256.png', 128], ['gray100-256.png', 100]]) { const [c, x] = cv(256, 256); x.fillStyle = `rgb(${v},${v},${v})`; x.fillRect(0,0,256,256); await add(n, c); }
+{ const [c, x] = cv(256, 256); x.fillStyle = 'rgb(64,64,64)'; x.fillRect(0,0,128,256); x.fillStyle = 'rgb(192,192,192)'; x.fillRect(128,0,128,256); await add('edge-256.png', c); }
+{ const [c, x] = cv(4000, 3000); const g = x.createLinearGradient(0,0,4000,3000); g.addColorStop(0,'#223'); g.addColorStop(.5,'#c84'); g.addColorStop(1,'#2a8'); x.fillStyle = g; x.fillRect(0,0,4000,3000);
+  for (let i = 0; i < 4000; i++) { x.fillStyle = `rgba(${Math.random()*255|0},${Math.random()*255|0},${Math.random()*255|0},.3)`; x.fillRect(Math.random()*4000, Math.random()*3000, 6, 6); }
+  await add('photo-4000x3000.jpg', c, 'image/jpeg', .9); }
+{ const [c, x] = cv(300, 200); x.fillStyle = '#e33'; x.beginPath(); x.arc(150,100,80,0,Math.PI*2); x.fill(); await add('alpha-300x200.png', c); }
+</script></body></html>
