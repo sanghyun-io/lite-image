@@ -231,7 +231,7 @@ input[type=radio], input[type=checkbox] { accent-color: var(--accent); }
 .chip { font: inherit; font-size: 13px; min-height: 44px; min-width: 44px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; }
 .chip:hover { border-color: var(--accent); }
 .chip[aria-pressed=true] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; }
-#png-block .radios label, #mode-block .radios label, .check { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.radios label, .check { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
 #png-block .radios { gap: 4px 16px; }
 #png-note { margin: 0 0 12px; padding: 8px 10px; border-radius: 8px; background: var(--bg); }
 #png-dither-out { min-width: 3ch; text-align: right; font-variant-numeric: tabular-nums; }
