@@ -96,6 +96,6 @@ node scripts/vendor.mjs
 
 ## 라이선스와 출처
 
-- 이 저장소의 직접 작성 코드: 개인 프로젝트(라이선스 미지정)
+- 이 저장소의 직접 작성 코드: [MIT](./LICENSE)
 - 동작과 처리 흐름은 [squoosh](https://github.com/GoogleChromeLabs/squoosh)(Apache-2.0)를 참고했습니다. 이름·로고·문구·디자인은 사용하지 않았습니다.
 - 코덱은 [jSquash](https://github.com/jamsinclair/jSquash)(Apache-2.0)와 그 안의 MozJPEG, libwebp, libavif, OxiPNG 등을 사용합니다. 전문은 [NOTICE](./NOTICE)와 `vendor/LICENSES/`에 있습니다.
