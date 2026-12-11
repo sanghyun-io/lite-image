@@ -4,11 +4,15 @@ import { initSettingsUI } from './ui-settings.js';
 import { initListUI } from './ui-list.js';
 import { initCompareUI } from './ui-compare.js';
 import { bindInput, isImageFile } from './input.js';
-import { pump, reprocessAll, retry, cancelItem, cancelCurrent, revokeResult, warmup, setEdits } from './queue.js';
+import { pump, reprocessAll, retry, cancelItem, cancelCurrent, revokeResult, warmup, setEdits, setEditsMany } from './queue.js';
 import { initEditor } from './ui-editor.js';
 import { createZip } from './zip.js';
 import { withExt, uniqueName, timestamp } from './format.js';
 import { canCopyImage, copyResult, copying } from './clipboard.js';
+import { makeClip, transferEdits } from './edit-transfer.js';
+import { initMenu, openMenu } from './ui-menu.js';
+import { pasteEditsDialog } from './ui-paste-edits.js';
+import { initPresets } from './ui-presets.js';
 
 const $ = (id) => document.getElementById(id);
 let nextId = 1;
@@ -164,6 +168,108 @@ function resetEdits(id) {
   });
 }
 
+
+// ---- 편집 복사·붙여넣기·모든 이미지에 적용(SPEC 16.4) ----
+let editClipboard = null; // { edits, Wp, Hp, name } 메모리에만 둔다(새로고침하면 사라짐)
+
+// 대상의 기준 프레임(EXIF 반영) 크기. 아직 디코드 전이면 크기만 읽는다. 실패하면 null.
+async function readFrameSize(item) {
+  if (item.srcWidth && item.srcHeight) return [item.srcWidth, item.srcHeight];
+  try {
+    const bmp = await createImageBitmap(item.file, { imageOrientation: 'from-image' });
+    const size = [bmp.width, bmp.height];
+    bmp.close();
+    return size;
+  } catch (_) {
+    return null;
+  }
+}
+
+function storeClip(src) {
+  editClipboard = makeClip(src.edits, src.W, src.H, src.name);
+  toast('편집을 복사했습니다(자르기·조정·필터 등). 다른 이미지의 [⋯] 메뉴에서 붙여넣을 수 있습니다');
+}
+
+async function copyEditsOf(id) {
+  const item = getItem(id);
+  if (!item || !item.edits) return;
+  const size = await readFrameSize(item);
+  if (!size) {
+    toast('이미지를 읽을 수 없어 편집을 복사하지 못했습니다');
+    return;
+  }
+  storeClip({ edits: item.edits, W: size[0], H: size[1], name: item.name });
+}
+
+const isUndecodable = (i) => i.status === 'error' && i.error?.code === 'DECODE_FAILED';
+const othersOf = (id) => state.items.filter((i) => i.id !== id && !isUndecodable(i));
+
+async function runPaste(ids, opener, title) {
+  if (!editClipboard) return;
+  const groups = await pasteEditsDialog({ clip: editClipboard, title, opener });
+  if (!groups) return;
+  const clip = editClipboard;
+  const pairs = [];
+  const before = [];
+  let skipped = 0;
+  for (const id of ids) {
+    const item = getItem(id);
+    if (!item) continue;
+    const size = await readFrameSize(item);
+    if (!size || !getItem(id)) {
+      skipped++;
+      continue;
+    }
+    before.push([id, item.edits]);
+    pairs.push([id, transferEdits(clip, item.edits, size[0], size[1], groups)]);
+  }
+  const changed = setEditsMany(pairs);
+  const tail = skipped ? ` (${skipped}개는 읽을 수 없어 건너뛰었습니다)` : '';
+  if (!changed) {
+    toast('이미 같은 편집이라 바꿀 것이 없습니다' + tail);
+    return;
+  }
+  toast(`편집을 ${changed}개 이미지에 적용했습니다${tail}`, {
+    label: '되돌리기',
+    fn: () => setEditsMany(before),
+  });
+}
+
+const rowMenuButton = (id) => document.querySelector(`li.row[data-id="${id}"] [data-act=more]`);
+
+function openRowMenu(id, btn) {
+  const item = getItem(id);
+  if (!item || !btn) return;
+  const others = othersOf(id).length;
+  openMenu(
+    btn,
+    [
+      { action: 'copy-edits', label: '편집 복사', disabled: !item.edits, title: item.edits ? '' : '편집한 이미지에서만 쓸 수 있습니다' },
+      {
+        action: 'paste-edits',
+        label: '편집 붙여넣기…',
+        disabled: !editClipboard || isUndecodable(item),
+        title: editClipboard ? '' : '먼저 다른 이미지에서 편집을 복사하세요',
+      },
+      {
+        action: 'apply-all',
+        label: '이 편집을 모든 이미지에 적용…',
+        disabled: !item.edits || !others,
+        title: !item.edits ? '편집한 이미지에서만 쓸 수 있습니다' : !others ? '다른 이미지가 없습니다' : '',
+      },
+      { action: 'reset-edits', label: '편집 초기화', disabled: !item.edits },
+    ],
+    async (action, back) => {
+      if (action === 'copy-edits') copyEditsOf(id);
+      else if (action === 'paste-edits') runPaste([id], back, `편집 붙여넣기 · ${item.name}`);
+      else if (action === 'apply-all') {
+        await copyEditsOf(id);
+        const ids = othersOf(id).map((i) => i.id);
+        if (editClipboard && ids.length) runPaste(ids, back, `편집을 ${ids.length}개 이미지에 적용`);
+      } else if (action === 'reset-edits') resetEdits(id);
+    },
+  );
+}
 // 결과 복사(SPEC 16.3). 클릭/키 처리기에서 곧바로 불리므로 copyResult 앞에 await 를 두지 않는다(Safari).
 const FORMAT_LABEL = { 'image/jpeg': 'JPEG', 'image/webp': 'WebP', 'image/avif': 'AVIF', 'image/png': 'PNG' };
 function copyItem(id) {
@@ -226,12 +332,27 @@ document.addEventListener('keydown', (e) => {
   copyItem(id);
 });
 
-const editor = initEditor({ onApply: setEdits, toast });
+const editor = initEditor({
+  onApply: setEdits,
+  toast,
+  onCopyEdits: storeClip,
+  onApplyAll: (src) => {
+    editClipboard = makeClip(src.edits, src.W, src.H, src.name);
+    const ids = othersOf(src.id).map((i) => i.id);
+    if (!ids.length) {
+      toast('편집을 적용할 다른 이미지가 없습니다');
+      return;
+    }
+    runPaste(ids, rowMenuButton(src.id), `편집을 ${ids.length}개 이미지에 적용`);
+  },
+});
 
 load();
 renderTheme();
 lastFormat = state.settings.format;
 initSettingsUI();
+initPresets({ toast });
+initMenu();
 initListUI({
   onSelect: (id) => {
     state.selectedId = id;
@@ -243,7 +364,7 @@ initListUI({
   onZip: downloadZip,
   onClear: clearAll,
   onEdit: openEdit,
-  onResetEdits: resetEdits,
+  onMore: openRowMenu,
   onCopy: copyItem,
 });
 initCompareUI({ onEdit: openEdit, onCopy: copyItem });

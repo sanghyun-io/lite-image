@@ -22,6 +22,8 @@ export const state = {
   items: [],
   selectedId: null,
   theme: 'auto',
+  lastPresetId: null, // 마지막으로 고른 프리셋(같은 값의 프리셋이 여럿일 때 우선)
+  userPresets: [], // lite-image:presets:v1 에서 읽은 사용자 프리셋
 };
 
 const listeners = new Set();
@@ -89,6 +91,7 @@ export function load() {
     if (raw) {
       state.settings = sanitizeSettings(raw.settings);
       if (['auto', 'light', 'dark'].includes(raw.theme)) state.theme = raw.theme;
+      if (typeof raw.lastPresetId === 'string') state.lastPresetId = raw.lastPresetId;
     }
   } catch (_) {
     /* 저장소 접근 불가/손상: 기본값 */
@@ -97,7 +100,7 @@ export function load() {
 
 export function save() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ settings: state.settings, theme: state.theme }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ settings: state.settings, theme: state.theme, lastPresetId: state.lastPresetId }));
   } catch (_) {
     /* 무시 */
   }

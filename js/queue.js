@@ -226,20 +226,34 @@ export function usedCanvas(format) {
 
 // 편집 적용·초기화. 키가 달라지면 그 항목만 다시 처리한다.
 export function setEdits(id, edits) {
-  const item = getItem(id);
-  if (!item) return;
-  const next = canonicalEdits(edits);
-  const nextKey = editsKey(next);
-  if (nextKey === item.editsKey) return;
-  item.edits = next;
-  item.editsKey = nextKey;
-  revokeEdited(item); // 이전 편집본 미리보기는 더 이상 맞지 않는다
-  if (current && current.itemId === id) cancelCurrent();
-  item.status = 'queued';
-  item.stage = null;
-  item.error = null;
-  state.selectedId = id;
+  setEditsMany([[id, edits]], { select: true });
+}
+
+// 여러 항목의 편집을 한 번에 바꾼다(emit·pump 는 마지막에 한 번). 키가 같은 항목은 건드리지 않는다.
+// 바뀐 항목 수를 돌려준다. select 면 마지막으로 바뀐 항목을 선택한다.
+export function setEditsMany(pairs, { select = false } = {}) {
+  let changed = 0;
+  let last = null;
+  for (const [id, edits] of pairs) {
+    const item = getItem(id);
+    if (!item) continue;
+    const next = canonicalEdits(edits);
+    const nextKey = editsKey(next);
+    if (nextKey === item.editsKey) continue;
+    item.edits = next;
+    item.editsKey = nextKey;
+    revokeEdited(item); // 이전 편집본 미리보기는 더 이상 맞지 않는다
+    if (current && current.itemId === id) cancelCurrent();
+    item.status = 'queued';
+    item.stage = null;
+    item.error = null;
+    changed++;
+    last = id;
+  }
+  if (!changed) return 0;
+  if (select) state.selectedId = last;
   emit('items');
-  emit('selection');
+  if (select) emit('selection');
   pump();
+  return changed;
 }

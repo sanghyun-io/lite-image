@@ -16,7 +16,7 @@ const STAGE_TEXT = {
   quantize: '색 수 줄이는 중',
 };
 
-export function initListUI({ onSelect, onRemove, onRetry, onZip, onClear, onEdit, onResetEdits, onCopy }) {
+export function initListUI({ onSelect, onRemove, onRetry, onZip, onClear, onEdit, onMore, onCopy }) {
   $('zip-btn').addEventListener('click', onZip);
   $('clear-btn').addEventListener('click', onClear);
   const list = $('list');
@@ -29,11 +29,16 @@ export function initListUI({ onSelect, onRemove, onRetry, onZip, onClear, onEdit
     else if (act === 'retry') onRetry(id);
     else if (act === 'copy') onCopy?.(id); // 클릭 처리기 안에서 곧바로(await 없이) 호출해야 한다
     else if (act === 'edit') onEdit(id, e.target.closest('[data-act]'));
-    else if (act === 'reset-edit') onResetEdits(id);
+    else if (act === 'more') onMore?.(id, e.target.closest('[data-act]'));
     else if (act === 'download') e.stopPropagation();
     else onSelect(id);
   });
   list.addEventListener('keydown', (e) => {
+    if ((e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) && e.target.classList.contains('row')) {
+      e.preventDefault();
+      onMore?.(Number(e.target.dataset.id), e.target.querySelector('[data-act=more]'));
+      return;
+    }
     if ((e.key === 'e' || e.key === 'E') && !e.ctrlKey && !e.metaKey && !e.altKey && e.target.classList.contains('row')) {
       const btn = e.target.querySelector('[data-act=edit]');
       if (btn && !btn.disabled) {
@@ -69,8 +74,8 @@ function makeRow(item) {
       <a class="btn small" data-act="download" hidden>받기</a>
       <button class="btn small" type="button" data-act="copy" hidden>복사</button>
       <button class="btn small" type="button" data-act="edit">편집</button>
-      <button class="btn small ghost" type="button" data-act="reset-edit" hidden>편집 초기화</button>
       <button class="btn small" type="button" data-act="retry" hidden>다시 시도</button>
+      <button class="btn small" type="button" data-act="more" aria-haspopup="menu" aria-expanded="false" aria-label="더 보기">⋯</button>
       <button class="btn small ghost" type="button" data-act="remove" aria-label="삭제">삭제</button>
     </div>`;
   li.querySelector('.thumb').src = item.srcUrl;
@@ -99,7 +104,6 @@ function updateRow(li, item) {
     thumb.src = wantSrc;
   }
   li.querySelector('.badge.edited').hidden = !item.edits;
-  li.querySelector('[data-act=reset-edit]').hidden = !item.edits;
   const editBtn = li.querySelector('[data-act=edit]');
   const undecodable = item.status === 'error' && item.error?.code === 'DECODE_FAILED';
   editBtn.disabled = undecodable;

@@ -32,6 +32,16 @@
       <section class="panel" aria-labelledby="set-h">
         <h2 id="set-h">설정 <span class="hint">모든 이미지에 공통 적용</span></h2>
 
+        <div class="field" id="preset-field">
+          <span class="label" id="preset-label">프리셋</span>
+          <div class="chips preset-chips" id="preset-chips" role="radiogroup" aria-labelledby="preset-label"></div>
+          <div class="preset-line">
+            <span id="preset-current" class="preset-current" aria-live="polite"></span>
+            <button id="preset-save-link" class="linkbtn" type="button" aria-haspopup="dialog" hidden>이 설정 저장</button>
+            <button id="preset-manage" class="linkbtn" type="button" aria-haspopup="dialog">⚙ 관리</button>
+          </div>
+        </div>
+
         <div class="field">
           <span class="label" id="fmt-label">출력 형식</span>
           <div class="seg" id="format-seg" role="radiogroup" aria-labelledby="fmt-label">
@@ -166,6 +176,28 @@
   </main>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <div id="row-menu" class="row-menu" role="menu" aria-label="더 보기" hidden></div>
+
+  <dialog id="paste-edits" class="mini-dlg" aria-label="편집 붙여넣기"></dialog>
+
+  <dialog id="presets-dialog" class="mini-dlg" aria-labelledby="pd-title">
+    <div class="pd">
+      <h2 id="pd-title">프리셋 관리</h2>
+      <form id="pd-form">
+        <label class="label" for="pd-name">현재 설정을 프리셋으로 저장</label>
+        <div class="pair">
+          <input id="pd-name" type="text" maxlength="30" autocomplete="off">
+          <button id="pd-save" class="btn primary" type="submit">저장</button>
+        </div>
+        <p id="pd-warn" class="note" role="status"></p>
+      </form>
+      <h3 class="pd-sub">내 프리셋</h3>
+      <ul id="pd-list" class="pd-list"></ul>
+      <p id="pd-empty" class="empty" hidden>저장한 프리셋이 없습니다.</p>
+      <div class="pe-actions"><button id="pd-close" class="btn" type="button">닫기</button></div>
+    </div>
+  </dialog>
 
   <!-- 편집기: js/ui-editor.js 가 내용을 채운다. 스크립트가 없으면 숨겨진 채로 둔다. -->
   <dialog id="editor" class="editor" aria-label="사진 편집"></dialog>

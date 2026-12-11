@@ -73,14 +73,18 @@ const TEMPLATE = `
         <div class="ed-panel" role="tabpanel" id="edp-adjust" aria-labelledby="edtab-adjust"></div>
         <div class="ed-panel" role="tabpanel" id="edp-filter" aria-labelledby="edtab-filter"></div>
       </div>
-      <div class="ed-foot"><button class="btn small ghost" type="button" data-ed="reset-all">전체 초기화</button></div>
+      <div class="ed-foot">
+        <button class="btn small ghost" type="button" data-ed="reset-all">전체 초기화</button>
+        <button class="btn small" type="button" data-ed="copy-edits" title="지금 편집 내용을 복사해 다른 이미지에 붙여넣을 수 있습니다">이 편집 복사</button>
+        <button class="btn small" type="button" data-ed="apply-all" title="지금 편집을 적용하고 편집기를 닫은 뒤 다른 모든 이미지에 적용합니다">모든 이미지에 적용…</button>
+      </div>
     </section>
   </div>
 </div>`;
 
 const STAGE_PAD = 22;
 
-export function initEditor({ onApply, toast }) {
+export function initEditor({ onApply, toast, onCopyEdits, onApplyAll }) {
   const dlg = document.getElementById('editor');
   dlg.innerHTML = TEMPLATE;
   const q = (s) => dlg.querySelector(s);
@@ -888,6 +892,7 @@ export function initEditor({ onApply, toast }) {
       const a = b.dataset.ed;
       if (a === 'cancel') requestClose();
       else if (a === 'apply') close(true);
+      else if (a === 'copy-edits' || a === 'apply-all') transferAction(a);
       else if (a === 'undo') doUndo();
       else if (a === 'redo') doRedo();
       else if (['rot-r', 'rot-l', 'flip-h', 'flip-v', 'portrait', 'crop-reset', 'reset-all'].includes(a)) doAction(a);
@@ -948,6 +953,23 @@ export function initEditor({ onApply, toast }) {
   // ---- 열기·닫기 ----
   function hasChanges() {
     return JSON.stringify(canonicalEdits(draft)) !== initialKey;
+  }
+
+  // 지금 초안을 복사하거나, 적용하고 닫은 뒤 모든 이미지에 적용한다(SPEC 16.4.1).
+  function transferAction(a) {
+    if (!ready) return;
+    const edits = canonicalEdits(draft);
+    if (!edits) {
+      toast('복사할 편집이 없습니다. 먼저 자르기·조정·필터 중 하나를 바꿔 보세요');
+      return;
+    }
+    const src = { id: item.id, name: item.name, edits, W, H };
+    if (a === 'copy-edits') {
+      onCopyEdits?.(src);
+      return;
+    }
+    close(true);
+    onApplyAll?.(src);
   }
 
   function requestClose() {
