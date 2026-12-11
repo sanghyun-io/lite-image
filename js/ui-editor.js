@@ -76,6 +76,8 @@ const TEMPLATE = `
   </div>
 </div>`;
 
+const STAGE_PAD = 22;
+
 export function initEditor({ onApply, toast }) {
   const dlg = document.getElementById('editor');
   dlg.innerHTML = TEMPLATE;
@@ -377,12 +379,18 @@ export function initEditor({ onApply, toast }) {
   }
 
   // 비율이 고정이면 현재 사각형 중심 기준의 유효 최대 사각형으로 바꾼다.
-  function fitAspect(d) {
+  // prev: 비율을 바꾸기 전 편집 상태. 중심은 이전 사각형에서 가져온다(새 비율로 먼저 보정하면 영역이 계속 줄어든다).
+  function fitAspect(d, prev) {
     const g = makeGeom(d, W, H);
     const a = aspectRatio(d, g.Wp, g.Hp);
     if (!a) return d;
-    const cur = resolveCrop(d, W, H);
-    d.crop = frac(maxRectForAspect(g, cur.x0 + cur.w / 2, cur.y0 + cur.h / 2, a), g);
+    const cur = resolveCrop(prev || d, W, H);
+    let cx = cur.x0 + cur.w / 2;
+    let cy = cur.y0 + cur.h / 2;
+    // 정수 px 반올림으로 생긴 0.5px 어긋남을 없앤다(최대 영역이 1px 줄어드는 것 방지)
+    if (Math.abs(cx - g.cx) <= 0.5) cx = g.cx;
+    if (Math.abs(cy - g.cy) <= 0.5) cy = g.cy;
+    d.crop = frac(maxRectForAspect(g, cx, cy, a), g);
     return d;
   }
 
@@ -399,7 +407,7 @@ export function initEditor({ onApply, toast }) {
         return setDraft(flipEdits(draft, 'v'), { quality: 'full', push: true });
       case 'portrait': {
         const d = normalizeEdits({ ...draft, portrait: !draft.portrait });
-        return setDraft(fitAspect(d), { push: true });
+        return setDraft(fitAspect(d, draft), { push: true });
       }
       case 'crop-reset':
         return setDraft({ ...draft, crop: null, aspect: 'free', portrait: false }, { push: true });
@@ -411,7 +419,7 @@ export function initEditor({ onApply, toast }) {
 
   function setAspect(a) {
     const d = normalizeEdits({ ...draft, aspect: a, portrait: a === 'free' || a === 'original' || a === '1:1' ? false : draft.portrait });
-    if (a !== 'free') fitAspect(d);
+    if (a !== 'free') fitAspect(d, draft);
     setDraft(d, { push: true });
   }
 
@@ -605,8 +613,9 @@ export function initEditor({ onApply, toast }) {
   // ---- 화면 맞춤 ----
   function fitView() {
     if (!shown) return;
-    const sw = el.stage.clientWidth;
-    const sh = el.stage.clientHeight;
+    // 무대 안쪽 여백(핸들이 잘리지 않게)을 뺀 영역
+    const sw = el.stage.clientWidth - STAGE_PAD * 2;
+    const sh = el.stage.clientHeight - STAGE_PAD * 2;
     if (!sw || !sh) return;
     if (shown.mode === 'actual') {
       el.view.style.width = sw + 'px';
@@ -684,7 +693,8 @@ export function initEditor({ onApply, toast }) {
     }
     if (a) {
       if (h.length === 2) {
-        const w = Math.max(R - L, (B - T) * a);
+        // 한 축만 움직인 경우(키보드)는 움직인 축 기준, 둘 다 움직이면 큰 쪽
+        const w = dy === 0 && dx !== 0 ? R - L : dx === 0 && dy !== 0 ? (B - T) * a : Math.max(R - L, (B - T) * a);
         const hh = w / a;
         if (h.includes('w')) L = R - w;
         else R = L + w;
