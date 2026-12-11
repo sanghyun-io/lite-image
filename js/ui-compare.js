@@ -2,15 +2,19 @@
 import { state, subscribe, getItem } from './state.js';
 import { formatBytes } from './format.js';
 import { FORMATS } from './codecs.js';
+import { canCopyImage, copying } from './clipboard.js';
 
 const wrap = () => document.getElementById('compare');
 let shownKey = '';
 let split = 50;
 
-export function initCompareUI({ onEdit } = {}) {
+export function initCompareUI({ onEdit, onCopy } = {}) {
   const btn = document.getElementById('cmp-edit');
   btn.addEventListener('click', () => {
     if (state.selectedId !== null) onEdit?.(state.selectedId, btn);
+  });
+  document.getElementById('cmp-copy').addEventListener('click', () => {
+    if (state.selectedId !== null) onCopy?.(state.selectedId); // 클릭 처리기 안에서 곧바로 복사
   });
   subscribe((kind) => {
     if (kind === 'items' || kind === 'selection') render();
@@ -23,6 +27,11 @@ function render() {
   const item = getItem(state.selectedId);
   const editBtn = document.getElementById('cmp-edit');
   editBtn.hidden = !item;
+  const copyBtn = document.getElementById('cmp-copy');
+  copyBtn.hidden = !item || !item.result || !canCopyImage();
+  const busy = !!item && copying.has(item.id);
+  copyBtn.setAttribute('aria-busy', String(busy));
+  copyBtn.textContent = busy ? '복사 중…' : '결과 복사';
   if (item) {
     const bad = item.status === 'error' && item.error?.code === 'DECODE_FAILED';
     editBtn.disabled = bad;
@@ -65,7 +74,8 @@ function render() {
   el.querySelector('.cmp-a').src = edited ? item.editedUrl : item.srcUrl;
   el.querySelector('.cmp-b').src = r.url;
   el.querySelector('.tag-a').textContent = edited ? '편집본(압축 전)' : `원본 ${formatBytes(item.srcSize)}`;
-  el.querySelector('.tag-b').textContent = `${Object.values(FORMATS).find((f) => f.mime === r.mime)?.label || r.ext} ${formatBytes(r.size)}`;
+  const label = Object.values(FORMATS).find((f) => f.mime === r.mime)?.label || r.ext;
+  el.querySelector('.tag-b').textContent = `${label}${r.colors ? ` ${r.colors}색` : ''} ${formatBytes(r.size)}`;
   const range = el.querySelector('.cmp-range');
   range.value = split;
   range.addEventListener('input', () => {

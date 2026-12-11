@@ -11,6 +11,7 @@ export function defaultSettings() {
     targetKB: 200,
     resize: { mode: 'none', maxWidth: null, maxHeight: null, percent: 100 },
     effort: { webp: 4, avif: 4, png: 2 },
+    png: { reduce: false, colors: 256, dither: true, ditherStrength: 100 },
     jpegProgressive: true,
     background: '#ffffff',
   };
@@ -50,6 +51,15 @@ export function sanitizeSettings(raw) {
   const s = { ...d, ...(raw || {}) };
   if (!FORMATS[s.format]) s.format = d.format;
   if (s.mode !== 'quality' && s.mode !== 'target') s.mode = 'quality';
+  // 1·2단계에서는 PNG 일 때 mode 가 무시됐다. 옛 저장값의 PNG 가 갑자기 손실 압축이 되지 않게 한다.
+  if (!(raw && raw.png) && s.format === 'png' && s.mode === 'target') s.mode = 'quality';
+  const p = s.png && typeof s.png === 'object' ? s.png : d.png;
+  s.png = {
+    reduce: p.reduce === true,
+    colors: clamp(p.colors ?? d.png.colors, 2, 256),
+    dither: p.dither !== false,
+    ditherStrength: clamp(p.ditherStrength ?? d.png.ditherStrength, 0, 100),
+  };
   s.quality = {
     jpeg: clamp(s.quality?.jpeg ?? d.quality.jpeg, 0, 100),
     webp: clamp(s.quality?.webp ?? d.quality.webp, 0, 100),
@@ -97,9 +107,10 @@ export function save() {
 export function normalizedSettings(s = state.settings) {
   const f = s.format;
   const hasQ = FORMATS[f].hasQuality;
-  return {
+  const hasT = hasQ || FORMATS[f].hasTarget;
+  const n = {
     format: f,
-    mode: hasQ ? s.mode : 'quality',
+    mode: hasT ? s.mode : 'quality',
     quality: hasQ ? s.quality[f] : 100,
     targetKB: s.targetKB,
     resize: { ...s.resize },
@@ -107,6 +118,13 @@ export function normalizedSettings(s = state.settings) {
     progressive: s.jpegProgressive,
     background: s.background,
   };
+  // PNG 색 수 줄이기·목표 용량일 때만 palette 를 붙인다(그 밖은 1·2단계와 같은 키).
+  if (f === 'png') {
+    const dither = s.png.dither ? s.png.ditherStrength / 100 : 0;
+    if (s.mode === 'target') n.palette = { colors: 0, dither };
+    else if (s.png.reduce) n.palette = { colors: s.png.colors, dither };
+  }
+  return n;
 }
 
 export function settingsKey(s = state.settings) {

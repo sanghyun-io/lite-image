@@ -10,6 +10,13 @@ const EFFORT = {
   png: { label: '최적화 수준 (높을수록 느리고 작음)', min: 0, max: 6 },
 };
 
+const PNG_NOTE = {
+  lossless: 'PNG는 화질을 낮추지 않고 파일 구조만 다듬는 무손실 최적화입니다.',
+  palette:
+    '색 수를 줄이면 화질이 바뀝니다(손실). 아이콘·그림·화면 캡처에 잘 맞고, 사진은 계단이 보일 수 있습니다. 원래 색이 설정한 수 이하면 그대로 저장합니다.',
+  target: 'PNG 목표 용량은 색 수를 줄여 맞춥니다(손실). 색 수는 용량에 맞게 자동으로 정합니다.',
+};
+
 export function initSettingsUI() {
   const s = () => state.settings;
   const changed = () => emit('settings');
@@ -36,6 +43,30 @@ export function initSettingsUI() {
       }
     }),
   );
+  // PNG 방식: lossless / palette 는 mode='quality'(reduce 로 구분), target 은 mode='target'
+  document.querySelectorAll('input[name=pngmode]').forEach((r) =>
+    r.addEventListener('change', () => {
+      if (!r.checked) return;
+      s().mode = r.value === 'target' ? 'target' : 'quality';
+      if (r.value !== 'target') s().png.reduce = r.value === 'palette';
+      changed();
+    }),
+  );
+  const setColors = (v) => {
+    s().png.colors = clamp(v, 2, 256);
+    changed();
+  };
+  $('png-colors-range').addEventListener('input', (e) => setColors(e.target.value));
+  onNum('png-colors-num', (e) => setColors(e.target.value));
+  document.querySelectorAll('#png-colors-chips .chip').forEach((b) => b.addEventListener('click', () => setColors(b.dataset.colors)));
+  $('png-dither').addEventListener('change', (e) => {
+    s().png.dither = e.target.checked;
+    changed();
+  });
+  $('png-dither-range').addEventListener('input', (e) => {
+    s().png.ditherStrength = clamp(e.target.value, 0, 100);
+    changed();
+  });
   const setQuality = (v) => {
     s().quality[s().format] = clamp(v, 0, 100);
     changed();
@@ -106,10 +137,25 @@ export function render() {
     b.classList.toggle('on', on);
   });
 
-  $('png-note').hidden = fmt.hasQuality;
-  $('mode-block').hidden = !fmt.hasQuality;
+  const isPng = f === 'png';
+  const pngMode = set.mode === 'target' ? 'target' : set.png.reduce ? 'palette' : 'lossless';
+  $('png-block').hidden = !isPng;
+  document.querySelectorAll('input[name=pngmode]').forEach((r) => (r.checked = r.value === pngMode));
+  $('png-colors-row').hidden = pngMode !== 'palette';
+  $('png-dither-row').hidden = pngMode === 'lossless';
+  setVal($('png-colors-range'), set.png.colors);
+  setVal($('png-colors-num'), set.png.colors);
+  document.querySelectorAll('#png-colors-chips .chip').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.colors) === set.png.colors)));
+  $('png-dither').checked = set.png.dither;
+  $('png-dither-range').disabled = !set.png.dither;
+  $('png-dither-range').value = set.png.ditherStrength;
+  $('png-dither-out').textContent = set.png.ditherStrength;
+  $('png-note').textContent = PNG_NOTE[pngMode];
+
+  $('mode-block').hidden = !fmt.hasQuality && !isPng;
+  $('mode-field').hidden = isPng;
   document.querySelectorAll('input[name=mode]').forEach((r) => (r.checked = r.value === set.mode));
-  $('quality-row').hidden = set.mode !== 'quality';
+  $('quality-row').hidden = isPng || set.mode !== 'quality';
   $('target-row').hidden = set.mode !== 'target';
   setVal($('quality-range'), fmt.hasQuality ? set.quality[f] : 0);
   setVal($('quality-num'), fmt.hasQuality ? set.quality[f] : 0);

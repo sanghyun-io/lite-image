@@ -42,10 +42,43 @@
           </div>
         </div>
 
-        <div id="png-note" class="note" hidden>PNG는 화질을 낮추지 않고 파일 구조만 다듬는 무손실 최적화입니다.</div>
+        <div id="png-block" hidden>
+          <div class="field">
+            <span class="label">PNG 방식</span>
+            <div class="radios">
+              <label><input type="radio" name="pngmode" value="lossless"> 무손실 최적화</label>
+              <label><input type="radio" name="pngmode" value="palette"> 색 수 줄이기</label>
+              <label><input type="radio" name="pngmode" value="target"> 목표 용량</label>
+            </div>
+          </div>
+          <div class="field" id="png-colors-row">
+            <label class="label" for="png-colors-num">색 수</label>
+            <div class="pair">
+              <input id="png-colors-range" type="range" min="2" max="256" aria-label="색 수 슬라이더">
+              <input id="png-colors-num" type="number" min="2" max="256" inputmode="numeric">
+              <span class="unit">색</span>
+            </div>
+            <div class="chips" id="png-colors-chips" role="group" aria-label="색 수 빠른 선택">
+              <button type="button" class="chip" data-colors="256">256</button>
+              <button type="button" class="chip" data-colors="128">128</button>
+              <button type="button" class="chip" data-colors="64">64</button>
+              <button type="button" class="chip" data-colors="32">32</button>
+              <button type="button" class="chip" data-colors="16">16</button>
+            </div>
+          </div>
+          <div class="field" id="png-dither-row">
+            <label class="check"><input id="png-dither" type="checkbox"> 디더링(그라데이션의 계단 줄이기)</label>
+            <div class="pair sub">
+              <label class="unit" for="png-dither-range">강도</label>
+              <input id="png-dither-range" type="range" min="0" max="100" aria-label="디더링 강도">
+              <output id="png-dither-out"></output>
+            </div>
+          </div>
+          <div id="png-note" class="note"></div>
+        </div>
 
         <div id="mode-block">
-          <div class="field">
+          <div class="field" id="mode-field">
             <span class="label">압축 방식</span>
             <div class="radios">
               <label><input type="radio" name="mode" value="quality"> 품질 지정</label>
@@ -121,7 +154,10 @@
     <section class="col-right panel" aria-labelledby="cmp-h">
       <div class="cmp-head">
         <h2 id="cmp-h">원본과 결과 비교</h2>
-        <button id="cmp-edit" class="btn small" type="button" hidden>이 이미지 편집</button>
+        <div class="cmp-btns">
+          <button id="cmp-copy" class="btn small" type="button" hidden>결과 복사</button>
+          <button id="cmp-edit" class="btn small" type="button" hidden>이 이미지 편집</button>
+        </div>
       </div>
       <div id="compare" class="compare-wrap">
         <p class="empty">이미지를 선택하면 여기에 원본과 결과가 나란히 나옵니다.</p>

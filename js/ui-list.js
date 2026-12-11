@@ -2,6 +2,7 @@
 import { state, subscribe, itemKey } from './state.js';
 import { formatBytes, formatDelta, withExt } from './format.js';
 import { FORMATS } from './codecs.js';
+import { canCopyImage, copying } from './clipboard.js';
 
 const $ = (id) => document.getElementById(id);
 const rows = new Map();
@@ -12,9 +13,10 @@ const STAGE_TEXT = {
   encode: '인코딩 중',
   search: '목표 용량 맞추는 중',
   edit: '편집 적용 중',
+  quantize: '색 수 줄이는 중',
 };
 
-export function initListUI({ onSelect, onRemove, onRetry, onZip, onClear, onEdit, onResetEdits }) {
+export function initListUI({ onSelect, onRemove, onRetry, onZip, onClear, onEdit, onResetEdits, onCopy }) {
   $('zip-btn').addEventListener('click', onZip);
   $('clear-btn').addEventListener('click', onClear);
   const list = $('list');
@@ -25,6 +27,7 @@ export function initListUI({ onSelect, onRemove, onRetry, onZip, onClear, onEdit
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'remove') onRemove(id);
     else if (act === 'retry') onRetry(id);
+    else if (act === 'copy') onCopy?.(id); // 클릭 처리기 안에서 곧바로(await 없이) 호출해야 한다
     else if (act === 'edit') onEdit(id, e.target.closest('[data-act]'));
     else if (act === 'reset-edit') onResetEdits(id);
     else if (act === 'download') e.stopPropagation();
@@ -64,6 +67,7 @@ function makeRow(item) {
     </div>
     <div class="row-actions">
       <a class="btn small" data-act="download" hidden>받기</a>
+      <button class="btn small" type="button" data-act="copy" hidden>복사</button>
       <button class="btn small" type="button" data-act="edit">편집</button>
       <button class="btn small ghost" type="button" data-act="reset-edit" hidden>편집 초기화</button>
       <button class="btn small" type="button" data-act="retry" hidden>다시 시도</button>
@@ -110,14 +114,24 @@ function updateRow(li, item) {
     const delta = formatDelta(item.srcSize, r.size);
     const bigger = r.size > item.srcSize;
     metaHtml += ` <span class="badge ${bigger ? 'bad' : 'good'}">${delta}${bigger ? ' 원본보다 큼' : ''}</span>`;
+    const isPalette = r.mime === 'image/png' && r.colors != null;
     if (r.note === 'TARGET_UNREACHABLE') {
-      statusText = `목표 용량까지 줄이지 못했습니다(최소 품질 결과 ${formatBytes(r.size)}). 크기 줄이기를 함께 쓰세요`;
+      statusText = isPalette
+        ? `목표 용량까지 줄이지 못했습니다(${r.colors}색 결과 ${formatBytes(r.size)}). 크기 줄이기를 함께 쓰세요`
+        : `목표 용량까지 줄이지 못했습니다(최소 품질 결과 ${formatBytes(r.size)}). 크기 줄이기를 함께 쓰세요`;
       warn = true;
+    } else if (isPalette) {
+      statusText = r.exact
+        ? `원래 ${r.colors}색이라 그대로 저장(무손실)`
+        : r.searched
+          ? `${r.colors}색으로 맞춤`
+          : `${r.colors}색으로 줄임${r.dithered ? '(디더링)' : ''}`;
     } else if (state.settings.mode === 'target' && FORMATS[state.settings.format].hasQuality && item.status === 'done') {
       statusText = `품질 ${r.quality}로 맞춤`;
     }
     if (r.encoder === 'canvas') {
       statusText = (statusText ? statusText + ' · ' : '') + '브라우저 기본 인코더 사용(압축률이 낮을 수 있음)';
+      if (r.noPalette) statusText += ' · 색 수를 줄여도 용량이 크게 줄지 않을 수 있습니다';
     }
     dl.hidden = false;
     dl.href = r.url;
@@ -126,12 +140,19 @@ function updateRow(li, item) {
     dl.hidden = true;
     dl.removeAttribute('href');
   }
+  const copyBtn = li.querySelector('[data-act=copy]');
+  copyBtn.hidden = !r || !canCopyImage();
+  const busy = copying.has(item.id);
+  copyBtn.setAttribute('aria-busy', String(busy));
+  copyBtn.textContent = busy ? '복사 중…' : '복사';
 
   if (item.status === 'queued') {
     statusText = r ? (item.resultEditsKey !== item.editsKey ? '편집 내용으로 다시 처리 대기 중' : '새 설정으로 다시 처리 대기 중') : '대기 중';
   } else if (item.status === 'working') {
     statusText = STAGE_TEXT[item.stage] || '처리 중';
-    if (item.stage === 'search' && item.attempt) statusText += ` (${item.attempt}번째, 품질 ${item.tryQuality})`;
+    if (item.stage === 'search' && item.attempt) {
+      statusText += item.tryColors ? ` (${item.attempt}번째, ${item.tryColors}색)` : ` (${item.attempt}번째, 품질 ${item.tryQuality})`;
+    }
   } else if (item.status === 'error') {
     statusText = item.error?.message || '변환하지 못했습니다';
     warn = true;

@@ -224,3 +224,18 @@ input[type=radio], input[type=checkbox] { accent-color: var(--accent); }
   #edp-adjust .field { display: grid; grid-template-columns: 4.5em 1fr; align-items: center; gap: 8px; margin: 0 0 2px; }
   .ed-foot { padding: 4px 12px; }
 }
+
+/* ---- 3단계: PNG 색 수 줄이기·복사 ---- */
+.cmp-btns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.chip { font: inherit; font-size: 13px; min-height: 44px; min-width: 44px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; }
+.chip:hover { border-color: var(--accent); }
+.chip[aria-pressed=true] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; }
+#png-block .radios label, #mode-block .radios label, .check { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+#png-block .radios { gap: 4px 16px; }
+#png-note { margin: 0 0 12px; padding: 8px 10px; border-radius: 8px; background: var(--bg); }
+#png-dither-out { min-width: 3ch; text-align: right; font-variant-numeric: tabular-nums; }
+.btn[aria-busy=true] { opacity: .7; cursor: progress; }
+@media (max-width: 400px) {
+  .pair input[type=number] { width: 72px; }
+}

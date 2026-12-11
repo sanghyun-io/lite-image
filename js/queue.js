@@ -83,6 +83,7 @@ function onWorkerMessage(msg) {
       item.stage = msg.stage;
       item.attempt = msg.attempt || null;
       item.tryQuality = msg.quality ?? null;
+      item.tryColors = msg.colors ?? null;
       emit('items');
       break;
     case 'decoded':
@@ -106,6 +107,11 @@ function onWorkerMessage(msg) {
         quality: msg.quality,
         encoder: msg.encoder,
         note: msg.note,
+        colors: msg.colors ?? null, // PNG 색 수 줄이기·목표 용량일 때 실제 팔레트 크기
+        exact: !!msg.exact, // 원래 색 수가 목표 이하라 그대로 저장
+        searched: !!msg.searched,
+        dithered: !!msg.dithered,
+        noPalette: !!msg.noPalette, // Canvas 대체라 인덱스 PNG 를 못 만듦
       };
       item.status = 'done';
       item.stage = null;

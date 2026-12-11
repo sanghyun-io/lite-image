@@ -8,6 +8,7 @@ import { pump, reprocessAll, retry, cancelItem, cancelCurrent, revokeResult, war
 import { initEditor } from './ui-editor.js';
 import { createZip } from './zip.js';
 import { withExt, uniqueName, timestamp } from './format.js';
+import { canCopyImage, copyResult, copying } from './clipboard.js';
 
 const $ = (id) => document.getElementById(id);
 let nextId = 1;
@@ -163,6 +164,68 @@ function resetEdits(id) {
   });
 }
 
+// 결과 복사(SPEC 16.3). 클릭/키 처리기에서 곧바로 불리므로 copyResult 앞에 await 를 두지 않는다(Safari).
+const FORMAT_LABEL = { 'image/jpeg': 'JPEG', 'image/webp': 'WebP', 'image/avif': 'AVIF', 'image/png': 'PNG' };
+function copyItem(id) {
+  const item = getItem(id);
+  if (!item || !item.result) return;
+  if (!canCopyImage()) {
+    toast('이 브라우저에서는 이미지 복사를 쓸 수 없습니다. [받기]로 저장하세요');
+    return;
+  }
+  if (copying.has(id)) return; // 복사 중 재요청 무시
+  const result = item.result;
+  let p;
+  try {
+    p = copyResult(result);
+  } catch (err) {
+    p = Promise.reject(err);
+  }
+  copying.add(id);
+  emit('items');
+  p.then(({ converted, type }) => {
+    const label = FORMAT_LABEL[result.mime] || result.ext.toUpperCase();
+    if (converted) {
+      toast(
+        `복사했습니다. 이 브라우저는 ${label}를 클립보드에 그대로 넣을 수 없어, 붙여넣으면 PNG로 들어갑니다(화질은 같고 용량은 큼). 파일 그대로가 필요하면 [받기]를 쓰세요`,
+      );
+    } else if (type === 'image/png') {
+      toast('결과 이미지를 복사했습니다');
+    } else {
+      toast(`결과 이미지를 ${label} 그대로 복사했습니다`);
+    }
+  })
+    .catch((err) => {
+      if (err && err.code === 'CONVERT_FAILED') toast('이 결과는 복사할 수 없습니다. [받기]로 저장하세요');
+      else if (err && err.code === 'UNSUPPORTED') toast('이 브라우저에서는 이미지 복사를 쓸 수 없습니다. [받기]로 저장하세요');
+      else toast('클립보드에 쓰지 못했습니다. 페이지를 한 번 누른 뒤 다시 시도하거나 브라우저의 클립보드 권한을 확인하세요');
+    })
+    .finally(() => {
+      copying.delete(id);
+      emit('items');
+    });
+}
+
+// Ctrl/⌘+C: 목록 행 또는 비교 영역에 포커스가 있고 선택 텍스트·텍스트 입력이 없을 때만 결과 이미지를 복사한다.
+document.addEventListener('keydown', (e) => {
+  if (e.key.toLowerCase() !== 'c' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.defaultPrevented) return;
+  if (editor.isOpen()) return;
+  const t = e.target;
+  if (!(t instanceof Element)) return;
+  if (t.isContentEditable || t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes(t.type))) return;
+  const sel = window.getSelection();
+  if (sel && !sel.isCollapsed) return;
+  let id = null;
+  const row = t.closest('li.row');
+  if (row) id = Number(row.dataset.id);
+  else if (t.closest('#compare')) id = state.selectedId;
+  if (id === null) return;
+  const item = getItem(id);
+  if (!item || !item.result) return;
+  e.preventDefault();
+  copyItem(id);
+});
+
 const editor = initEditor({ onApply: setEdits, toast });
 
 load();
@@ -181,8 +244,9 @@ initListUI({
   onClear: clearAll,
   onEdit: openEdit,
   onResetEdits: resetEdits,
+  onCopy: copyItem,
 });
-initCompareUI({ onEdit: openEdit });
+initCompareUI({ onEdit: openEdit, onCopy: copyItem });
 bindInput({
   fileInput: $('file-input'),
   pickButtons: [$('pick-btn')],

@@ -4,7 +4,7 @@ export const FORMATS = {
   jpeg: { label: 'JPEG', mime: 'image/jpeg', ext: 'jpg', defaultQuality: 75, maxQuality: 95, hasQuality: true },
   webp: { label: 'WebP', mime: 'image/webp', ext: 'webp', defaultQuality: 75, maxQuality: 95, hasQuality: true },
   avif: { label: 'AVIF', mime: 'image/avif', ext: 'avif', defaultQuality: 50, maxQuality: 90, hasQuality: true },
-  png: { label: 'PNG', mime: 'image/png', ext: 'png', defaultQuality: 100, maxQuality: 100, hasQuality: false },
+  png: { label: 'PNG', mime: 'image/png', ext: 'png', defaultQuality: 100, maxQuality: 100, hasQuality: false, hasTarget: true },
 };
 
 export class CodedError extends Error {

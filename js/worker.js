@@ -5,7 +5,8 @@ import { FORMATS, CodedError, loadEncoder, loadResizer } from './codecs.js';
 import { decode } from './decode.js';
 import { applyEdits } from './edit-ops.js';
 import { calcSize } from './resize-calc.js';
-import { searchQuality } from './target-size.js';
+import { searchQuality, searchColors } from './target-size.js';
+import { createQuantizer } from './quantize.js';
 import { canvasEncode } from './fallback.js';
 
 function post(msg, transfer) {
@@ -103,6 +104,26 @@ async function runJob(msg) {
   }
   if (s.format === 'jpeg') flatten(img, s.background);
 
+  // PNG 색 수 줄이기: 리사이즈 뒤(픽셀 수가 줄고, 리사이즈가 새 색을 만들기 때문)
+  const pal = s.format === 'png' ? s.palette : null;
+  let quantizer = null;
+  let palInfo = null; // { colors, exact, dithered }
+  if (pal) {
+    stage('quantize');
+    try {
+      quantizer = createQuantizer(img);
+      if (pal.colors > 0) {
+        const r = quantizer.run(pal.colors, pal.dither, img.data); // 제자리 수정
+        palInfo = { colors: r.paletteSize, exact: r.exact, dithered: pal.dither > 0 && !r.exact };
+      }
+    } catch (err) {
+      if (err instanceof RangeError || /memory|allocation/i.test((err && err.message) || '')) {
+        throw new CodedError('OUT_OF_MEMORY', '색 수를 줄이기에는 이미지가 너무 큽니다. 리사이즈를 써 보세요');
+      }
+      throw err;
+    }
+  }
+
   stage('encode');
   const useCanvas = !!forceCanvas;
   let rawEncode;
@@ -110,13 +131,13 @@ async function runJob(msg) {
     if (s.format === 'avif') {
       throw new CodedError('CODEC_LOAD_FAILED', 'AVIF 인코더를 불러오지 못했습니다. WebP를 쓰세요');
     }
-    rawEncode = (q) => canvasEncode(img, fmt.mime, q);
+    rawEncode = (q, im = img) => canvasEncode(im, fmt.mime, q);
   } else {
     const enc = await loadEncoder(s.format); // CODEC_LOAD_FAILED 가능
     const params = { progressive: s.progressive, effort: s.effort };
-    rawEncode = async (q) => {
+    rawEncode = async (q, im = img, effortOverride) => {
       try {
-        const buf = await enc(img, { ...params, quality: q });
+        const buf = await enc(im, { ...params, ...(effortOverride === undefined ? {} : { effort: effortOverride }), quality: q });
         loadedFormats.add(s.format);
         return buf;
       } catch (err) {
@@ -129,7 +150,28 @@ async function runJob(msg) {
   }
 
   let result;
-  if (s.mode === 'target' && fmt.hasQuality) {
+  if (pal && pal.colors === 0) {
+    // 목표 용량(PNG): 색 수 후보를 이분 탐색한다. 탐색 중에는 OxiPNG level 0 으로 빠르게 인코딩한다.
+    const runs = new Map();
+    const dimg = (colors) => {
+      const r = quantizer.run(colors, pal.dither);
+      runs.set(colors, { colors: r.paletteSize, exact: r.exact, dithered: pal.dither > 0 && !r.exact });
+      return new ImageData(r.data, img.width, img.height);
+    };
+    const found = await searchColors({
+      encode: (colors) => rawEncode(100, dimg(colors), 0),
+      targetBytes: s.targetKB * 1024,
+      onAttempt: (attempt, colors) => stage('search', { attempt, colors }),
+    });
+    let buffer = found.buffer;
+    if (!useCanvas && s.effort > 0) {
+      // 고른 색 수만 사용자 수준으로 다시 인코딩하고 더 작은 쪽을 쓴다.
+      const better = await rawEncode(100, dimg(found.colors), s.effort);
+      if (better.byteLength < buffer.byteLength) buffer = better;
+    }
+    palInfo = { ...runs.get(found.colors), searched: true };
+    result = { buffer, quality: 100, note: found.note };
+  } else if (s.mode === 'target' && fmt.hasQuality) {
     result = await searchQuality({
       encode: rawEncode,
       targetBytes: s.targetKB * 1024,
@@ -154,6 +196,11 @@ async function runJob(msg) {
       quality: result.quality,
       encoder: useCanvas ? 'canvas' : 'wasm',
       note: result.note,
+      colors: palInfo ? palInfo.colors : null,
+      exact: !!(palInfo && palInfo.exact),
+      searched: !!(palInfo && palInfo.searched),
+      dithered: !!(palInfo && palInfo.dithered),
+      noPalette: !!(palInfo && useCanvas),
       edited,
     },
     edited ? [result.buffer, edited.buffer] : [result.buffer],
