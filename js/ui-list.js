@@ -1,0 +1,161 @@
+// 이미지 목록, 합계, 받기/삭제 버튼. 행은 id 로 재사용해 썸네일이 깜빡이지 않게 한다.
+import { state, subscribe, settingsKey } from './state.js';
+import { formatBytes, formatDelta, withExt } from './format.js';
+import { FORMATS } from './codecs.js';
+
+const $ = (id) => document.getElementById(id);
+const rows = new Map();
+
+const STAGE_TEXT = {
+  decode: '읽는 중',
+  resize: '크기 줄이는 중',
+  encode: '인코딩 중',
+  search: '목표 용량 맞추는 중',
+};
+
+export function initListUI({ onSelect, onRemove, onRetry, onZip, onClear }) {
+  $('zip-btn').addEventListener('click', onZip);
+  $('clear-btn').addEventListener('click', onClear);
+  const list = $('list');
+  list.addEventListener('click', (e) => {
+    const li = e.target.closest('li.row');
+    if (!li) return;
+    const id = Number(li.dataset.id);
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'remove') onRemove(id);
+    else if (act === 'retry') onRetry(id);
+    else if (act === 'download') e.stopPropagation();
+    else onSelect(id);
+  });
+  list.addEventListener('keydown', (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('row')) {
+      e.preventDefault();
+      onSelect(Number(e.target.dataset.id));
+    }
+  });
+  subscribe((kind) => {
+    if (kind === 'items' || kind === 'selection' || kind === 'settings') render();
+  });
+  render();
+}
+
+function makeRow(item) {
+  const li = document.createElement('li');
+  li.className = 'row';
+  li.dataset.id = item.id;
+  li.tabIndex = 0;
+  li.innerHTML = `
+    <img class="thumb" alt="" loading="lazy">
+    <div class="info">
+      <div class="name"></div>
+      <div class="meta"></div>
+      <div class="status"></div>
+    </div>
+    <div class="row-actions">
+      <a class="btn small" data-act="download" hidden>받기</a>
+      <button class="btn small" type="button" data-act="retry" hidden>다시 시도</button>
+      <button class="btn small ghost" type="button" data-act="remove" aria-label="삭제">삭제</button>
+    </div>`;
+  li.querySelector('.thumb').src = item.srcUrl;
+  li.querySelector('.name').textContent = item.name;
+  li.querySelector('.name').title = item.name;
+  return li;
+}
+
+function dim(w, h) {
+  return w && h ? `${w}×${h}` : '';
+}
+
+function updateRow(li, item, key) {
+  li.classList.toggle('selected', item.id === state.selectedId);
+  li.dataset.status = item.status;
+  const meta = li.querySelector('.meta');
+  const status = li.querySelector('.status');
+  const dl = li.querySelector('[data-act=download]');
+  const retry = li.querySelector('[data-act=retry]');
+  const r = item.result;
+
+  let metaHtml = `${formatBytes(item.srcSize)} ${dim(item.srcWidth, item.srcHeight)}`.trim();
+  let statusText = '';
+  let warn = false;
+
+  if (r) {
+    metaHtml += ` → <b>${formatBytes(r.size)}</b> ${dim(r.width, r.height)}`;
+    const delta = formatDelta(item.srcSize, r.size);
+    const bigger = r.size > item.srcSize;
+    metaHtml += ` <span class="badge ${bigger ? 'bad' : 'good'}">${delta}${bigger ? ' 원본보다 큼' : ''}</span>`;
+    if (r.note === 'TARGET_UNREACHABLE') {
+      statusText = `목표 용량까지 줄이지 못했습니다(최소 품질 결과 ${formatBytes(r.size)}). 크기 줄이기를 함께 쓰세요`;
+      warn = true;
+    } else if (state.settings.mode === 'target' && FORMATS[state.settings.format].hasQuality && item.status === 'done') {
+      statusText = `품질 ${r.quality}로 맞춤`;
+    }
+    if (r.encoder === 'canvas') {
+      statusText = (statusText ? statusText + ' · ' : '') + '브라우저 기본 인코더 사용(압축률이 낮을 수 있음)';
+    }
+    dl.hidden = false;
+    dl.href = r.url;
+    dl.download = withExt(item.name, r.ext);
+  } else {
+    dl.hidden = true;
+    dl.removeAttribute('href');
+  }
+
+  if (item.status === 'queued') {
+    statusText = r ? '새 설정으로 다시 처리 대기 중' : '대기 중';
+  } else if (item.status === 'working') {
+    statusText = STAGE_TEXT[item.stage] || '처리 중';
+    if (item.stage === 'search' && item.attempt) statusText += ` (${item.attempt}번째, 품질 ${item.tryQuality})`;
+  } else if (item.status === 'error') {
+    statusText = item.error?.message || '변환하지 못했습니다';
+    warn = true;
+  } else if (item.status === 'done' && item.settingsKey !== key) {
+    statusText = '새 설정으로 다시 처리 대기 중';
+  }
+
+  retry.hidden = item.status !== 'error';
+  meta.innerHTML = metaHtml;
+  status.textContent = statusText;
+  status.classList.toggle('warn', warn);
+}
+
+export function render() {
+  const key = settingsKey();
+  const list = $('list');
+  const ids = new Set(state.items.map((i) => i.id));
+  for (const [id, li] of rows) {
+    if (!ids.has(id)) {
+      li.remove();
+      rows.delete(id);
+    }
+  }
+  let prev = null;
+  for (const item of state.items) {
+    let li = rows.get(item.id);
+    if (!li) {
+      li = makeRow(item);
+      rows.set(item.id, li);
+    }
+    if (li.parentNode !== list || li.previousElementSibling !== prev) list.insertBefore(li, prev ? prev.nextSibling : list.firstChild);
+    updateRow(li, item, key);
+    prev = li;
+  }
+
+  const n = state.items.length;
+  $('empty').hidden = n > 0;
+  $('count').textContent = n ? `${n}개` : '';
+  const done = state.items.filter((i) => i.result);
+  $('zip-btn').disabled = done.length === 0;
+  $('zip-btn').textContent = done.length && done.length < n ? `완료된 ${done.length}개 받기(zip)` : '모두 받기(zip)';
+  $('clear-btn').disabled = n === 0;
+
+  const sum = $('summary');
+  if (done.length) {
+    const src = done.reduce((a, i) => a + i.srcSize, 0);
+    const out = done.reduce((a, i) => a + i.result.size, 0);
+    sum.textContent = `합계 ${formatBytes(src)} → ${formatBytes(out)} (${formatDelta(src, out)})`;
+  } else {
+    sum.textContent = '';
+  }
+  document.getElementById('dropzone').classList.toggle('compact', n > 0);
+}

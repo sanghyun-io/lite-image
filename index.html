@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>lite-image · 이미지 변환·용량 줄이기</title>
+  <meta name="description" content="브라우저 안에서 이미지를 JPEG, WebP, AVIF, PNG로 바꾸고 용량을 줄입니다. 이미지는 서버로 전송되지 않습니다.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f766e'/%3E%3Cpath d='M8 21l5-6 4 4 3-3 4 5z' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./css/app.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <h1>lite-image</h1>
+      <p class="tag">이미지는 이 브라우저 밖으로 나가지 않습니다</p>
+    </div>
+    <button id="theme-btn" class="btn ghost" type="button" aria-label="화면 테마 전환">테마: 자동</button>
+  </header>
+
+  <section id="dropzone" class="drop" aria-label="이미지 추가">
+    <div class="drop-body">
+      <p class="drop-title">이미지를 여기에 끌어다 놓으세요</p>
+      <p class="drop-sub">또는 <kbd>Ctrl</kbd>+<kbd>V</kbd>로 붙여넣기 · JPEG, PNG, WebP, AVIF, GIF(첫 프레임), BMP</p>
+    </div>
+    <button id="pick-btn" class="btn primary" type="button">이미지 선택</button>
+    <input id="file-input" type="file" accept="image/*" multiple hidden>
+  </section>
+
+  <main class="layout">
+    <div class="col-left">
+      <section class="panel" aria-labelledby="set-h">
+        <h2 id="set-h">설정 <span class="hint">모든 이미지에 공통 적용</span></h2>
+
+        <div class="field">
+          <span class="label" id="fmt-label">출력 형식</span>
+          <div class="seg" id="format-seg" role="radiogroup" aria-labelledby="fmt-label">
+            <button type="button" role="radio" data-format="jpeg">JPEG</button>
+            <button type="button" role="radio" data-format="webp">WebP</button>
+            <button type="button" role="radio" data-format="avif">AVIF</button>
+            <button type="button" role="radio" data-format="png">PNG</button>
+          </div>
+        </div>
+
+        <div id="png-note" class="note" hidden>PNG는 화질을 낮추지 않고 파일 구조만 다듬는 무손실 최적화입니다.</div>
+
+        <div id="mode-block">
+          <div class="field">
+            <span class="label">압축 방식</span>
+            <div class="radios">
+              <label><input type="radio" name="mode" value="quality"> 품질 지정</label>
+              <label><input type="radio" name="mode" value="target"> 목표 용량</label>
+            </div>
+          </div>
+          <div class="field" id="quality-row">
+            <label class="label" for="quality-num">품질</label>
+            <div class="pair">
+              <input id="quality-range" type="range" min="0" max="100" aria-label="품질 슬라이더">
+              <input id="quality-num" type="number" min="0" max="100" inputmode="numeric">
+            </div>
+          </div>
+          <div class="field" id="target-row">
+            <label class="label" for="target-kb">목표 용량 (KB 이하)</label>
+            <div class="pair"><input id="target-kb" type="number" min="1" max="100000" inputmode="numeric"><span class="unit">KB</span></div>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="label">크기 줄이기</span>
+          <div class="radios">
+            <label><input type="radio" name="rmode" value="none"> 원본 크기</label>
+            <label><input type="radio" name="rmode" value="max"> 최대 크기</label>
+            <label><input type="radio" name="rmode" value="percent"> 비율</label>
+          </div>
+          <div id="max-row" class="pair sub">
+            <input id="max-w" type="number" min="1" max="100000" placeholder="가로" inputmode="numeric" aria-label="가로 최대(px)">
+            <span class="unit">×</span>
+            <input id="max-h" type="number" min="1" max="100000" placeholder="세로" inputmode="numeric" aria-label="세로 최대(px)">
+            <span class="unit">px 이내 (빈칸 = 제한 없음)</span>
+          </div>
+          <div id="pct-row" class="pair sub">
+            <input id="pct-range" type="range" min="1" max="100" aria-label="비율 슬라이더">
+            <input id="pct-num" type="number" min="1" max="100" inputmode="numeric" aria-label="비율(%)">
+            <span class="unit">%</span>
+          </div>
+          <p class="hint small">확대는 하지 않습니다.</p>
+        </div>
+
+        <details class="adv">
+          <summary>고급 설정</summary>
+          <div class="field" id="effort-row">
+            <label class="label" for="effort-range" id="effort-label">압축 노력</label>
+            <div class="pair"><input id="effort-range" type="range"><output id="effort-out"></output></div>
+          </div>
+          <div class="field" id="progressive-row">
+            <label><input id="progressive" type="checkbox"> 점진적(progressive) JPEG</label>
+          </div>
+          <div class="field" id="bg-row">
+            <label class="label" for="bg-color">투명 배경을 JPEG로 바꿀 때 채울 색</label>
+            <input id="bg-color" type="color">
+          </div>
+        </details>
+
+        <p class="note">다시 인코딩하면 촬영 정보(EXIF·GPS 등 메타데이터)가 지워집니다. 사진 방향은 미리 적용됩니다.</p>
+      </section>
+
+      <section class="panel" aria-labelledby="list-h">
+        <div class="list-head">
+          <h2 id="list-h">이미지 <span id="count" class="hint"></span></h2>
+          <div class="actions">
+            <button id="zip-btn" class="btn" type="button" disabled>모두 받기(zip)</button>
+            <button id="clear-btn" class="btn ghost" type="button" disabled>모두 지우기</button>
+          </div>
+        </div>
+        <p id="summary" class="summary" aria-live="polite"></p>
+        <ul id="list" class="list"></ul>
+        <p id="empty" class="empty">아직 추가한 이미지가 없습니다.</p>
+      </section>
+    </div>
+
+    <section class="col-right panel" aria-labelledby="cmp-h">
+      <h2 id="cmp-h">원본과 결과 비교</h2>
+      <div id="compare" class="compare-wrap">
+        <p class="empty">이미지를 선택하면 여기에 원본과 결과가 나란히 나옵니다.</p>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <footer class="foot">
+    <a href="./NOTICE">오픈소스 고지</a> ·
+    <a href="https://github.com/sanghyun-io/lite-image">저장소</a> ·
+    <span>동작 방식은 squoosh.app을 참고했고, 코덱은 jSquash를 사용합니다.</span>
+  </footer>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

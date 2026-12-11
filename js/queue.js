@@ -1,0 +1,200 @@
+// 작업 큐: Worker 1개를 만들고 항목을 하나씩 보낸다. 취소는 Worker terminate.
+import { state, emit, getItem, normalizedSettings, settingsKey } from './state.js';
+
+const IDLE_MS = 10000;
+
+let worker = null;
+let idleTimer = null;
+let jobCounter = 0;
+let current = null; // { jobId, itemId, key, retriedCanvas }
+const canvasFormats = new Set(); // 코덱 로드에 실패해 Canvas 로 대신하는 형식(이번 세션)
+
+function ensureWorker() {
+  if (worker) return worker;
+  worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+  worker.onmessage = (e) => onWorkerMessage(e.data);
+  worker.onerror = (e) => {
+    e.preventDefault?.();
+    const failed = current;
+    killWorker();
+    if (failed) fail(failed, 'CODEC_LOAD_FAILED', '변환 모듈을 불러오지 못했습니다');
+  };
+  return worker;
+}
+
+function killWorker() {
+  if (worker) worker.terminate();
+  worker = null;
+}
+
+function armIdle() {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    if (!current) killWorker();
+  }, IDLE_MS);
+}
+
+export function revokeResult(item) {
+  if (item.result) URL.revokeObjectURL(item.result.url);
+  item.result = null;
+}
+
+function fail(job, code, message) {
+  const item = getItem(job.itemId);
+  current = null;
+  if (item) {
+    // 코덱 로드 실패: AVIF 를 뺀 형식은 Canvas 로 한 번 더 시도한다.
+    const fmt = job.format;
+    if (code === 'CODEC_LOAD_FAILED' && fmt !== 'avif' && !canvasFormats.has(fmt)) {
+      canvasFormats.add(fmt);
+      item.status = 'queued';
+      item.stage = null;
+    } else {
+      item.status = 'error';
+      item.stage = null;
+      item.error = { code, message };
+    }
+  }
+  emit('items');
+  pump();
+}
+
+function onWorkerMessage(msg) {
+  if (!current || msg.jobId !== current.jobId) return; // 오래된 응답은 버린다
+  const item = getItem(current.itemId);
+  if (!item) return;
+  switch (msg.type) {
+    case 'progress':
+      item.stage = msg.stage;
+      item.attempt = msg.attempt || null;
+      item.tryQuality = msg.quality ?? null;
+      emit('items');
+      break;
+    case 'decoded':
+      item.srcWidth = msg.width;
+      item.srcHeight = msg.height;
+      emit('items');
+      break;
+    case 'done': {
+      const job = current;
+      current = null;
+      const blob = new Blob([msg.buffer], { type: msg.mime });
+      revokeResult(item);
+      item.result = {
+        blob,
+        url: URL.createObjectURL(blob),
+        size: blob.size,
+        width: msg.width,
+        height: msg.height,
+        mime: msg.mime,
+        ext: msg.ext,
+        quality: msg.quality,
+        encoder: msg.encoder,
+        note: msg.note,
+      };
+      item.status = 'done';
+      item.stage = null;
+      item.error = null;
+      item.settingsKey = job.key;
+      emit('items');
+      pump();
+      break;
+    }
+    case 'error':
+      fail(current, msg.code, msg.message);
+      break;
+  }
+}
+
+function nextItem() {
+  const key = settingsKey();
+  const want = (i) => i.status === 'queued' || (i.status === 'done' && i.settingsKey !== key);
+  const sel = getItem(state.selectedId);
+  if (sel && want(sel)) return sel;
+  return state.items.find(want);
+}
+
+export function pump() {
+  if (current) return;
+  const item = nextItem();
+  if (!item) {
+    armIdle();
+    return;
+  }
+  clearTimeout(idleTimer);
+  const settings = normalizedSettings();
+  const key = settingsKey();
+  const jobId = ++jobCounter;
+  current = { jobId, itemId: item.id, key, format: settings.format };
+  item.status = 'working';
+  item.stage = 'decode';
+  item.error = null;
+  emit('items');
+  try {
+    ensureWorker().postMessage({
+      type: 'job',
+      jobId,
+      source: item.file,
+      settings,
+      forceCanvas: canvasFormats.has(settings.format),
+    });
+  } catch (err) {
+    fail(current, 'CODEC_LOAD_FAILED', '변환 모듈을 시작하지 못했습니다');
+  }
+}
+
+// 설정이 바뀌었을 때: 다른 설정으로 돌던 작업을 취소하고 모든 항목을 다시 처리 대상으로 만든다.
+export function reprocessAll() {
+  const key = settingsKey();
+  if (current && current.key !== key) cancelCurrent();
+  for (const i of state.items) {
+    if (i.status === 'error' || (i.status === 'done' && i.settingsKey !== key)) {
+      i.status = 'queued';
+      i.stage = null;
+    }
+  }
+  emit('items');
+  pump();
+}
+
+export function retry(id) {
+  const item = getItem(id);
+  if (!item) return;
+  item.status = 'queued';
+  item.error = null;
+  emit('items');
+  pump();
+}
+
+export function cancelCurrent() {
+  if (!current) return;
+  const item = getItem(current.itemId);
+  current = null;
+  killWorker();
+  if (item && item.status === 'working') {
+    item.status = 'queued';
+    item.stage = null;
+  }
+}
+
+// 항목 삭제 전에 호출: 그 항목이 처리 중이면 취소한다.
+export function cancelItem(id) {
+  if (current && current.itemId === id) {
+    current = null;
+    killWorker();
+  }
+}
+
+export function warmup(format) {
+  if (canvasFormats.has(format)) return;
+  try {
+    ensureWorker().postMessage({ type: 'warmup', format });
+    if (!current) armIdle();
+  } catch (_) {
+    /* 실제 작업에서 오류 처리 */
+  }
+}
+
+export function usedCanvas(format) {
+  return canvasFormats.has(format);
+}
