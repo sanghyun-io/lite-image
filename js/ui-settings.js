@@ -13,6 +13,14 @@ const EFFORT = {
 export function initSettingsUI() {
   const s = () => state.settings;
   const changed = () => emit('settings');
+  // 숫자 입력: 입력 중(input)에도 반영해 디바운스 재처리가 돌게 하고, 빈 값은 change(blur/Enter)에서만 처리한다.
+  const onNum = (id, fn) => {
+    const el = $(id);
+    el.addEventListener('change', fn);
+    el.addEventListener('input', (e) => {
+      if (e.target.value !== '' && e.target.validity.valid !== false) fn(e);
+    });
+  };
 
   document.querySelectorAll('#format-seg button').forEach((b) =>
     b.addEventListener('click', () => {
@@ -33,8 +41,8 @@ export function initSettingsUI() {
     changed();
   };
   $('quality-range').addEventListener('input', (e) => setQuality(e.target.value));
-  $('quality-num').addEventListener('change', (e) => setQuality(e.target.value));
-  $('target-kb').addEventListener('change', (e) => {
+  onNum('quality-num', (e) => setQuality(e.target.value));
+  onNum('target-kb', (e) => {
     s().targetKB = clamp(e.target.value, 1, 100000);
     changed();
   });
@@ -51,14 +59,14 @@ export function initSettingsUI() {
     s().resize[key] = e.target.value === '' ? null : clamp(e.target.value, 1, 100000);
     changed();
   };
-  $('max-w').addEventListener('change', setMax('maxWidth'));
-  $('max-h').addEventListener('change', setMax('maxHeight'));
+  onNum('max-w', setMax('maxWidth'));
+  onNum('max-h', setMax('maxHeight'));
   const setPct = (e) => {
     s().resize.percent = clamp(e.target.value, 1, 100);
     changed();
   };
   $('pct-range').addEventListener('input', setPct);
-  $('pct-num').addEventListener('change', setPct);
+  onNum('pct-num', setPct);
 
   $('effort-range').addEventListener('input', (e) => {
     const f = s().format;

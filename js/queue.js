@@ -50,9 +50,17 @@ function fail(job, code, message) {
       item.status = 'queued';
       item.stage = null;
     } else {
+      // 이전 설정의 결과가 남아 있으면 [받기]로 엉뚱한 파일이 내려가므로 지운다.
+      revokeResult(item);
       item.status = 'error';
       item.stage = null;
-      item.error = { code, message };
+      item.error = {
+        code,
+        message:
+          code === 'CODEC_LOAD_FAILED' && fmt === 'avif'
+            ? 'AVIF 인코더를 불러오지 못했습니다. WebP를 쓰세요'
+            : message,
+      };
     }
   }
   emit('items');
