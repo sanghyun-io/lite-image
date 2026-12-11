@@ -277,3 +277,10 @@ input[type=radio], input[type=checkbox] { accent-color: var(--accent); }
   .pe-row { grid-template-columns: auto 1fr; }
   .pe-sum { grid-column: 2; margin-top: -6px; padding-bottom: 6px; }
 }
+
+/* ---- 모바일 터치 영역 44px (SPEC 16.10) ---- */
+@media (max-width: 600px) {
+  .row-actions .btn, .cmp-btns .btn { min-height: 44px; min-width: 44px; }
+  .seg button { min-height: 44px; }
+  input[type=number] { min-height: 44px; }
+}

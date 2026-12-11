@@ -20,6 +20,9 @@ let nextId = 1;
 // action: { label, fn } 이면 토스트에 버튼 1개를 둔다.
 function toast(msg, action) {
   const t = $('toast');
+  // 모달 대화상자가 열려 있으면 바깥 요소는 inert라 토스트가 가려지고 클릭도 막힌다. 열린 대화상자 안으로 옮긴다.
+  const host = document.querySelector('dialog[open]') || document.body;
+  if (t.parentElement !== host) host.append(t);
   t.textContent = msg;
   t.classList.toggle('has-action', !!action);
   if (action) {
@@ -35,8 +38,18 @@ function toast(msg, action) {
   }
   t.classList.add('show');
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => t.classList.remove('show'), 5000);
+  toast.timer = setTimeout(() => t.classList.remove('show'), action ? 8000 : 5000);
 }
+
+// 대화상자가 닫히면 토스트를 본문으로 되돌려 남은 시간 동안 계속 보이게 한다.
+document.addEventListener(
+  'close',
+  (e) => {
+    const t = $('toast');
+    if (e.target.tagName === 'DIALOG' && t && e.target.contains(t)) document.body.append(t);
+  },
+  true,
+);
 
 function addFiles(files) {
   if (editor.isOpen()) return; // 편집기가 열려 있는 동안 붙여넣기·드롭은 무시
