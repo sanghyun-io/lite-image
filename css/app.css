@@ -168,7 +168,7 @@ input[type=radio], input[type=checkbox] { accent-color: var(--accent); }
 
 .ed-overlay { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
 .ed-crop { position: absolute; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .55); outline: 1px solid #fff; cursor: move; touch-action: none; pointer-events: auto; }
-.ed-guide { position: absolute; background: #ff3bd4; box-shadow: 0 0 0 1px rgba(0, 0, 0, .4); opacity: 0; pointer-events: none; transition: opacity 80ms linear; }
+.ed-guide { position: absolute; background: #ff3bd4; box-shadow: 0 0 0 1px rgba(0, 0, 0, .55), 0 0 4px 1px rgba(255, 59, 212, .6); z-index: 5; opacity: 0; pointer-events: none; transition: opacity 80ms linear; }
 .ed-guide.on { opacity: 1; }
 .ed-guide.gv { left: 50%; top: 0; bottom: 0; width: 1px; transform: translateX(-50%); }
 .ed-guide.gh { top: 50%; left: 0; right: 0; height: 1px; transform: translateY(-50%); }
