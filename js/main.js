@@ -337,7 +337,7 @@ document.addEventListener('keydown', (e) => {
   let id = null;
   const row = t.closest('li.row');
   if (row) id = Number(row.dataset.id);
-  else if (t.closest('#compare')) id = state.selectedId;
+  else if (t.closest('#compare') || t.closest('#cmp-copy')) id = state.selectedId;
   if (id === null) return;
   const item = getItem(id);
   if (!item || !item.result) return;
