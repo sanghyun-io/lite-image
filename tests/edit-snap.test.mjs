@@ -78,7 +78,27 @@ test('snapResize: 비율 고정 모서리는 주축 한 축만 스냅', () => {
   const r = snapResize({ start, h: 'se', dx: 96, dy: 10, a: 1, frame, k: 1, state: { x: false, y: false } });
   assert.equal(r.state.x, true);
   assert.equal(r.state.y, false);
-  assert.equal(r.dy, 10);
+  // 다른 축 변위는 스냅된 크기에 맞춰 고쳐진다(비율 1:1 이므로 dy === dx)
+  assert.equal(start.x + start.w + r.dx, 500);
+  assert.ok(Math.abs(r.dy - r.dx) < 1e-6);
+});
+
+test('snapResize: 비율 고정 모서리는 중앙 양쪽에서 같은 규칙(max(w,h*a) 에 안 밀림)', () => {
+  const start = { x: 100, y: 100, w: 300, h: 300 };
+  // resizeRect 의 비율 고정 모서리 규칙(SE): w = max(w, h*a)
+  const sizeW = (dx, dy, a) => Math.max(start.w + dx, (start.h + dy) * a);
+  for (const t of [-7, -4, 0, 4, 7]) {
+    // 포인터가 대각선으로 이동. 목표 오른쪽 변 = 500 + t
+    const r = snapResize({ start, h: 'se', dx: 100 + t, dy: 100 + t, a: 1, frame, k: 1, state: { x: false, y: false } });
+    assert.equal(r.state.x, true, 't=' + t);
+    assert.ok(Math.abs(sizeW(r.dx, r.dy, 1) - 400) < 1e-6, 't=' + t);
+  }
+  // y 주축(a=0.5: 폭이 높이의 절반)
+  const s2 = { x: 100, y: 100, w: 150, h: 300 };
+  const r = snapResize({ start: s2, h: 'se', dx: 2, dy: 6, a: 0.5, frame, k: 1, state: { x: false, y: false } });
+  assert.equal(r.state.y, true);
+  assert.ok(Math.abs(s2.y + s2.h + r.dy - 400) < 1e-6);
+  assert.ok(Math.abs(Math.max(s2.w + r.dx, (s2.h + r.dy) * 0.5) - 150) < 1e-6);
 });
 
 test('snapResize: 비율 고정 변 핸들은 자기 축만, Alt 면 변위 그대로', () => {

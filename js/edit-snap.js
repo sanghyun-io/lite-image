@@ -59,6 +59,19 @@ export function snapResize({ start, h, dx, dy, a, frame, k, state, enabled = tru
     out.state.y = r.snapped;
     out.dy = r.value - yEdge || 1e-9;
   }
+  // 비율 고정 모서리: resizeRect 가 max(w, h*a) 를 쓰므로, 스냅된 주축 값에 맞춰 다른 축 변위도 같이 고쳐
+  // 스냅된(줄어든) 값이 스냅되지 않은 원래 값에 밀리지 않게 한다.
+  if (a && xEdge !== null && yEdge !== null) {
+    if (useX) {
+      const wr = hasW ? start.w - out.dx : start.w + out.dx;
+      const hr = wr / a;
+      out.dy = (hasN ? start.h - hr : hr - start.h) || 1e-9;
+    } else {
+      const hr = hasN ? start.h - out.dy : start.h + out.dy;
+      const wr = hr * a;
+      out.dx = (hasW ? start.w - wr : wr - start.w) || 1e-9;
+    }
+  }
   return out;
 }
 
