@@ -168,6 +168,12 @@ input[type=radio], input[type=checkbox] { accent-color: var(--accent); }
 
 .ed-overlay { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
 .ed-crop { position: absolute; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .55); outline: 1px solid #fff; cursor: move; touch-action: none; pointer-events: auto; }
+.ed-guide { position: absolute; background: #ff3bd4; box-shadow: 0 0 0 1px rgba(0, 0, 0, .4); opacity: 0; pointer-events: none; transition: opacity 80ms linear; }
+.ed-guide.on { opacity: 1; }
+.ed-guide.gv { left: 50%; top: 0; bottom: 0; width: 1px; transform: translateX(-50%); }
+.ed-guide.gh { top: 50%; left: 0; right: 0; height: 1px; transform: translateY(-50%); }
+.ed-crop.ease { transition: left 80ms ease-out, top 80ms ease-out, width 80ms ease-out, height 80ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .ed-guide, .ed-crop.ease { transition: none; } }
 .ed-crop:focus-visible { outline: 2px solid var(--focus); }
 .ed-grid { position: absolute; background: rgba(255, 255, 255, .5); pointer-events: none; }
 .ed-grid.g1, .ed-grid.g2 { top: 0; bottom: 0; width: 1px; }

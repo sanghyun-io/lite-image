@@ -13,6 +13,7 @@ import {
   rotateEdits,
   flipEdits,
 } from './edit-geom.js';
+import { snapMove, snapResize, guidesFor } from './edit-snap.js';
 import { createHistory } from './edit-history.js';
 import { FILTERS } from './edit-ops.js';
 
@@ -50,6 +51,7 @@ const TEMPLATE = `
             <div class="ed-crop" tabindex="0" role="button">
               <i class="ed-grid g1"></i><i class="ed-grid g2"></i><i class="ed-grid g3"></i><i class="ed-grid g4"></i>
             </div>
+            <i class="ed-guide gv" aria-hidden="true"></i><i class="ed-guide gh" aria-hidden="true"></i>
           </div>
         </div>
         <p class="ed-msg" hidden></p>
@@ -92,6 +94,8 @@ export function initEditor({ onApply, toast }) {
     canvas: q('.ed-canvas'),
     overlay: q('.ed-overlay'),
     crop: q('.ed-crop'),
+    gv: q('.ed-guide.gv'),
+    gh: q('.ed-guide.gh'),
     msg: q('.ed-msg'),
     size: q('.ed-size'),
     undo: q('[data-ed=undo]'),
@@ -127,6 +131,8 @@ export function initEditor({ onApply, toast }) {
   let drag = null;
   let dragRect = null; // 끌기 중의 실수 사각형(px)
   let kbTimer = 0;
+  let guides = { v: false, h: false }; // 끌기 중 보이는 중앙 가이드
+  let easeTimer = 0;
   const uiOnly = {}; // 컨트롤 참조
 
   // ---- 편집기 UI 만들기(한 번) ----
@@ -648,7 +654,10 @@ export function initEditor({ onApply, toast }) {
   function layoutOverlay() {
     if (!ready) return;
     const c = resolveCrop(draft, W, H);
-    el.size.textContent = `${c.w} × ${c.h} px · 원본 ${W}×${H}`;
+    el.size.textContent = `${c.w} × ${c.h} px · 원본 ${W}×${H}` + (guides.v || guides.h ? ' · 가운데 맞춤' : '');
+    el.gv.classList.toggle('on', guides.v);
+    el.gh.classList.toggle('on', guides.h);
+    el.gv.style.width = el.gh.style.height = 1 / dpr() + 'px';
     const show = tab === 'crop' && !held && shown && shown.mode === 'frame';
     el.overlay.hidden = !show;
     if (!show) return;
@@ -718,11 +727,24 @@ export function initEditor({ onApply, toast }) {
     return c.Wp / Math.max(1, el.view.clientWidth);
   }
 
-  function updateCrop(cand, geom, last) {
+  function updateCrop(cand, geom, last, snap) {
     const next = clampDrag(geom, last, cand);
     dragRect = next;
     const d = normalizeEdits({ ...draft, crop: frac(next, geom) });
     draft = d;
+    const prev = guides;
+    guides = snap ? guidesFor(next, drag.h, geom, snap) : { v: false, h: false };
+    if (snap && ((guides.v && !prev.v) || (guides.h && !prev.h))) {
+      try {
+        navigator.vibrate?.(8); // 붙는 순간만(지원할 때), 떨어질 때는 없음
+      } catch {}
+    }
+    if ((prev.v && !guides.v) || (prev.h && !guides.h)) {
+      // 떨어질 때 영역이 포인터 위치로 부드럽게 돌아오게 짧게 보간
+      el.crop.classList.add('ease');
+      clearTimeout(easeTimer);
+      easeTimer = setTimeout(() => el.crop.classList.remove('ease'), 90);
+    }
     layoutOverlay();
     return next;
   }
@@ -733,24 +755,30 @@ export function initEditor({ onApply, toast }) {
     const g = makeGeom(draft, W, H);
     const c = resolveCrop(draft, W, H);
     const start = { x: c.x0, y: c.y0, w: c.w, h: c.h };
-    drag = { h, sx: e.clientX, sy: e.clientY, start, last: start, geom: g, a: aspectRatio(draft, g.Wp, g.Hp), k: pxPerCss(), target: e.target };
+    drag = { h, sx: e.clientX, sy: e.clientY, start, last: start, geom: g, a: aspectRatio(draft, g.Wp, g.Hp), k: pxPerCss(), target: e.target, snap: { x: false, y: false } };
+    guides = { v: false, h: false };
     dragRect = start;
     e.target.setPointerCapture?.(e.pointerId);
     e.preventDefault();
   });
   el.crop.addEventListener('pointermove', (e) => {
     if (!drag) return;
-    const dx = (e.clientX - drag.sx) * drag.k;
-    const dy = (e.clientY - drag.sy) * drag.k;
+    let dx = (e.clientX - drag.sx) * drag.k;
+    let dy = (e.clientY - drag.sy) * drag.k;
     const minPx = Math.max(1, MIN_CSS * drag.k);
+    const snapOn = !e.altKey; // Alt(Option)를 누르면 스냅 끔
     let cand;
     if (drag.h === 'move') {
       const s = drag.start;
-      cand = { x: s.x + dx, y: s.y + dy, w: s.w, h: s.h };
+      const m = snapMove({ x: s.x + dx, y: s.y + dy, w: s.w, h: s.h }, drag.geom, drag.k, drag.snap, snapOn);
+      drag.snap = m.state;
+      cand = m.rect;
       cand.x = Math.min(Math.max(0, cand.x), drag.geom.Wp - cand.w);
       cand.y = Math.min(Math.max(0, cand.y), drag.geom.Hp - cand.h);
     } else {
-      cand = resizeRect(drag.start, drag.h, dx, dy, drag.a, minPx);
+      const sr = snapResize({ start: drag.start, h: drag.h, dx, dy, a: drag.a, frame: drag.geom, k: drag.k, state: drag.snap, enabled: snapOn });
+      drag.snap = sr.state;
+      cand = resizeRect(drag.start, drag.h, sr.dx, sr.dy, drag.a, minPx);
       if (cand.w < minPx - 1e-6 || cand.h < minPx - 1e-6) return;
       // 프레임 밖은 비율을 유지한 채 clampDrag 가 줄인다.
       if (!drag.a) {
@@ -762,12 +790,15 @@ export function initEditor({ onApply, toast }) {
         cand.h = B - cand.y;
       }
     }
-    drag.last = updateCrop(cand, drag.geom, drag.last);
+    drag.last = updateCrop(cand, drag.geom, drag.last, drag.snap);
   });
   const endDrag = () => {
     if (!drag) return;
     drag = null;
     dragRect = null;
+    guides = { v: false, h: false };
+    el.crop.classList.remove('ease');
+    layoutOverlay();
     settle(draft);
     draft = normalizeEdits(draft);
     pushHistory();
